@@ -167,6 +167,8 @@ Solo AI Agent Admin: Sacar del grupo · Cambiar modo del grupo · Borrar nota
   - `userPrompt`: todo lo que cambia — fecha y hora de Tucumán, los próximos
     7 días (para que no se equivoque con "el sábado"), integrantes, notas,
     resúmenes, conversación reciente — más el mensaje y los datos de permisos.
+    Si piden un resumen, en vez de la conversación reciente va todo el período
+    pedido (`contexto.periodo` dice de cuándo; ver 6. Memoria).
 - **IF Admin** separa a los admins (`isAdmin`) del resto. Es la barrera de
   seguridad: las herramientas de administración están conectadas **solo** al
   **AI Agent Admin**. El **AI Agent** de usuarios comunes no las tiene, así
@@ -216,9 +218,19 @@ Nunca se sube a GitHub (`data/` está en el `.gitignore`).
 
 - **Corto plazo:** con cada mensaje para CaDI viajan los últimos 15 mensajes
   del chat (de hasta 12 horas atrás). Así sabe de qué se está hablando.
+- **Resúmenes de un período:** si en un grupo le piden "CaDI resumen de las
+  últimas 4 horas" (o "de hoy", "de anoche", "desde las 15", "de los últimos
+  200 mensajes", "desde el último resumen", o "resumen desde acá"
+  respondiendo a un mensaje; sin período, las últimas 3 horas), en vez de los
+  últimos 15 mensajes viaja **todo ese período**, comprimido: sin stickers ni
+  risas, con los mensajes seguidos de cada uno juntos y el espacio repartido
+  para que no falte ningún tramo. Hasta `PERIODO_MAX_CARACTERES` (5.000,
+  unos 1.200 tokens) y como mucho 7 días. Ver [`periodo.js`](./periodo.js).
 - **Mediano plazo:** los resúmenes diarios (5.2).
 - **Largo plazo:** las **notas** que el grupo le pide guardar y la herramienta
-  **Buscar en el historial** (busca sin importar tildes ni mayúsculas).
+  **Buscar en el historial** (busca sin importar tildes ni mayúsculas; sin
+  palabras clave trae todo lo que se habló en el rango, comprimido igual que
+  los resúmenes de un período).
 - Si alguien **edita** o **borra para todos** un mensaje, la memoria también
   lo cambia o lo borra.
 - Quien no quiera que CaDI guarde sus mensajes: su JID en `MEMORIA_EXCLUIR`.

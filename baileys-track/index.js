@@ -34,10 +34,12 @@ import {
   abrirMemoria,
   ahoraSeg,
   etiquetaTiempo,
+  fechaHoraCorta,
   fechaHoraLarga,
   fechaISO,
   parsearFecha,
   recortar,
+  relojLocal,
 } from './memoria.js';
 import { buscarLugar, generarImagen, imagenesNoConfiguradas } from './servicios.js';
 import {
@@ -50,6 +52,7 @@ import {
 import { crearDetectorDeTodos } from './todos.js';
 import { crearDetectorDeAludida } from './aludida.js';
 import { aFormatoWhatsApp } from './formato.js';
+import { detectarPedidoDeResumen } from './periodo.js';
 
 // =====================================================================
 // 1. Config y helpers
@@ -97,6 +100,8 @@ const CONTEXTO_HORAS = num(process.env.CONTEXTO_HORAS, 12); // ...siempre que no
 const CONTEXTO_MAX_CARACTERES = num(process.env.CONTEXTO_MAX_CARACTERES, 2500);
 const RESUMENES_DIAS = num(process.env.RESUMENES_DIAS, 3); // resúmenes diarios que ve el modelo
 const NOTAS_MAX_CARACTERES = num(process.env.NOTAS_MAX_CARACTERES, 1200);
+// "CaDI resumen de las últimas 4 horas": el período comprimido que ve el modelo (~4 caracteres por token)
+const PERIODO_MAX_CARACTERES = num(process.env.PERIODO_MAX_CARACTERES, 5000);
 const RESUMEN_MAX_CARACTERES = num(process.env.RESUMEN_MAX_CARACTERES, 12000); // por pedido a Groq
 const MEMORIA_DIAS = num(process.env.MEMORIA_DIAS, 0); // 0 = no borrar nunca
 
@@ -635,9 +640,20 @@ function notasParaElModelo(chat) {
   return salida;
 }
 
+// Una línea del período comprimido, con la misma forma que la conversación reciente. Los
+// mensajes salteados van como una línea "…" con "saltados": así se lee bien aunque el
+// workflow de n8n todavía no conozca el campo periodo.
+const lineaDelPeriodo = (it) =>
+  it.omitidos
+    ? { cuando: etiquetaTiempo(it.ts), nombre: '…', texto: `(${it.omitidos} mensaje${it.omitidos === 1 ? '' : 's'} más)`, saltados: it.omitidos }
+    : { cuando: etiquetaTiempo(it.ts), nombre: it.esBot ? BOT_NAME : it.autor, texto: mencionesANombres(it.texto) };
+
 // Todo lo que el modelo necesita saber además del mensaje: conversación reciente, notas,
 // resúmenes de días anteriores e integrantes del grupo (para poder etiquetarlos).
-async function armarContexto({ chat, isGroup, excluirWaId }) {
+// Si en un grupo le piden a CaDI un resumen ("CaDI resumen de las últimas 4 horas"), en vez
+// de la conversación reciente va todo ese período, comprimido (ver periodo.js), y
+// ctx.periodo dice de cuándo es.
+async function armarContexto({ chat, isGroup, excluirWaId, texto = '', citadoWaId = null, paraCaDI = false }) {
   const ctx = { historial: [], notas: [], resumenes: [], integrantes: [], grupo: null };
   try {
     ctx.historial = memoria
@@ -645,6 +661,16 @@ async function armarContexto({ chat, isGroup, excluirWaId }) {
       .map((m) => ({ cuando: etiquetaTiempo(m.ts), nombre: m.es_bot ? BOT_NAME : m.autor, texto: mencionesANombres(m.texto) }));
     ctx.notas = notasParaElModelo(chat);
     ctx.resumenes = RESUMENES_DIAS > 0 ? memoria.resumenesRecientes(chat, { dias: RESUMENES_DIAS }) : [];
+    const pedido = isGroup && paraCaDI ? detectarPedidoDeResumen(texto, relojLocal(), { nombre: BOT_NAME }) : null;
+    const p = pedido && memoria.periodo(chat, pedido, { excluirWaId, citadoWaId, maxCaracteres: PERIODO_MAX_CARACTERES });
+    if (p) {
+      ctx.periodo = { etiqueta: p.etiqueta, desde: fechaHoraCorta(p.desde), hasta: fechaHoraCorta(p.hasta), mensajes: p.mensajes, conTexto: p.conTexto, aviso: p.aviso };
+      if (p.items.length) ctx.historial = p.items.map(lineaDelPeriodo);
+      logger.info(
+        { chat, periodo: p.etiqueta, mensajes: p.mensajes, lineas: p.items.filter((it) => !it.omitidos).length },
+        '🗂️ Pedido de resumen: va el período completo'
+      );
+    }
   } catch (err) {
     logger.warn({ motivo: err.message }, 'No se pudo leer la memoria para el contexto');
   }
@@ -796,7 +822,14 @@ function procesarEntrante(msg, type) {
       }
     }
 
-    const contexto = await armarContexto({ chat: remoteJid, isGroup, excluirWaId: msg.key.id });
+    const contexto = await armarContexto({
+      chat: remoteJid,
+      isGroup,
+      excluirWaId: msg.key.id,
+      texto: cleanText,
+      citadoWaId: contextInfo.stanzaId || null, // "CaDI resumen desde acá", respondiendo a un mensaje
+      paraCaDI: addressedToBot,
+    });
 
     await reenviarAN8n({
       isGroup,
