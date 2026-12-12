@@ -271,7 +271,7 @@ también etiqueta (dos notificaciones), dejá en `PALABRAS_TODOS` solo `@todos`.
 
 | Endpoint | Body | Qué hace |
 |---|---|---|
-| `POST /send` | `{ to, text, quotedId? }` | Manda un mensaje (a un grupo o a una persona). `quotedId` cita ese mensaje. Cada `@número` (o `@Nombre` de un integrante conocido) se manda como etiqueta real |
+| `POST /send` | `{ to, text, quotedId? }` | Manda un mensaje (a un grupo o a una persona). `quotedId` cita ese mensaje. Cada `@número` (o `@Nombre` de un integrante conocido) se manda como etiqueta real, y la negrita de Markdown (`**así**`) se pasa a la de WhatsApp (`*así*`) |
 | `POST /group/remove-participant` | `{ groupId, participants, motivo? }` | Saca gente del grupo (CaDI debe ser admin). Nunca saca a alguien de `ADMIN_JIDS` ni a CaDI |
 | `POST /group/set-mode` | `{ groupId, mode }` | `mode: "announcement"` (solo admins escriben) o `"not_announcement"` |
 | `POST /group/poll` | `{ chatId \| groupId, question, options }` | Encuesta. `options`: array o string separado por `\|`, entre 2 y 12 |

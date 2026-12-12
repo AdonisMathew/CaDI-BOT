@@ -49,6 +49,7 @@ import {
 } from './privado.js';
 import { crearDetectorDeTodos } from './todos.js';
 import { crearDetectorDeAludida } from './aludida.js';
+import { aFormatoWhatsApp } from './formato.js';
 
 // =====================================================================
 // 1. Config y helpers
@@ -920,7 +921,8 @@ function nombresAMenciones(texto, jid) {
 app.post('/send', async (req, res) => {
   try {
     const { to, quotedId } = req.body;
-    let text = limpiarSistema(req.body.text);
+    // "**negrita**" de Markdown -> "*negrita*" de WhatsApp (ver formato.js)
+    let text = aFormatoWhatsApp(limpiarSistema(req.body.text));
 
     if (!to || !text) {
       return res.status(400).json({ success: false, error: 'Faltan "to" o "text".' });

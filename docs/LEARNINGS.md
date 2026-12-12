@@ -122,7 +122,10 @@ dispara ninguna búsqueda; una pregunta por el clima, sí.
 **Markdown en WhatsApp**
 `openai/gpt-oss-120b` escribe en Markdown (`**negrita**`), pero WhatsApp
 usa un solo asterisco (`*negrita*`), así que se veían asteriscos sueltos.
-Se resolvió con una regla de formato en el prompt del sistema.
+Se resolvió con una regla de formato en el prompt del sistema. Una regla en
+el prompt baja el problema, pero no lo elimina: en diciembre de 2026 todavía
+se colaba en resúmenes y listas (4 de 227 respuestas), así que el bridge
+convierte `**` en `*` antes de enviar (`formato.js`).
 
 **CaDI respondía todos los mensajes del grupo**
 El bridge reenviaba a n8n cualquier mensaje. Ahora calcula
