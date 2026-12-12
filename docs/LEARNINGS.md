@@ -122,7 +122,10 @@ dispara ninguna búsqueda; una pregunta por el clima, sí.
 **Markdown en WhatsApp**
 `openai/gpt-oss-120b` escribe en Markdown (`**negrita**`), pero WhatsApp
 usa un solo asterisco (`*negrita*`), así que se veían asteriscos sueltos.
-Se resolvió con una regla de formato en el prompt del sistema.
+Se resolvió con una regla de formato en el prompt del sistema. Una regla en
+el prompt baja el problema, pero no lo elimina: en diciembre de 2026 todavía
+se colaba en resúmenes y listas (4 de 227 respuestas), así que el bridge
+convierte `**` en `*` antes de enviar (`formato.js`).
 
 **CaDI respondía todos los mensajes del grupo**
 El bridge reenviaba a n8n cualquier mensaje. Ahora calcula
@@ -130,7 +133,9 @@ El bridge reenviaba a n8n cualquier mensaje. Ahora calcula
 compara tanto su número como su `@lid`), si responden a un mensaje suyo o
 si la nombran. Para el nombre se usa un límite de palabra (`\bCaDI\b`),
 así "cadista" no la activa. En privado siempre responde (desde noviembre de
-2026, solo a quien tiene permiso: ver *El privado era un riesgo*).
+2026, solo a quien tiene permiso: ver *El privado era un riesgo*). Desde
+diciembre de 2026 el nombre cuenta solo como llamado: ver *"Sale cadi" no
+es hablarle a CaDI*.
 
 **Los permisos los decide el sistema, no el modelo**
 Al principio el nivel de acceso era una etiqueta dentro del prompt, y el
@@ -338,4 +343,29 @@ mergear a ciegas, se probaron juntos en una rama local de prueba
 (`git switch -c prueba origin/...`, un `git merge --no-edit` por cada PR) y
 se mergearon en GitHub recién cuando anduvieron. El `--no-edit` evita que Git
 abra el editor para el mensaje del merge.
+
+## Uso real (diciembre 2026)
+
+**"Sale cadi" no es hablarle a CaDI**
+Síntoma: CaDI se metía en charlas que no eran para ella. El 8/12 contestó 22
+veces en 9 minutos y el grupo se quejó ("Desactiven esta acá q se mete en
+todo", "No era para ti"). Del 3 al 8 de diciembre, 21 de sus 62 respuestas
+fueron a mensajes que no le hablaban.
+Causa: en el grupo, "cadi" también es la salida ("Sale cadi", "vamos al
+Cadi", "CADI AWARDS"), y alcanzaba con que la palabra apareciera en
+cualquier parte. Además, responder a un mensaje suyo la activaba aunque la
+respuesta etiquetara a otra persona.
+Datos que definieron la regla: de 101 mensajes en vivo que empezaban con el
+nombre, casi todos eran pedidos ("CaDI resumen"); de los 83 que la nombraban
+en otra posición, casi ninguno lo era. Una pregunta que termina en "cadi?"
+sí suele ser para ella, salvo después de un artículo ("¿vamos al cadi?").
+Solución (`aludida.js`, con pruebas): en un grupo cuenta la @mención, la
+respuesta a un mensaje suyo sin etiquetar a nadie más, y el nombre como
+llamado: al principio, después de una coma al final o en una pregunta.
+Aplicada a las 80 respuestas que guardaba n8n, la regla corta 17: 14 a
+mensajes que no le hablaban y 3 chicanas dirigidas a ella ("Te odio
+cadi"); ningún pedido real. El nombre suelto al final ("Resumen CaDI") deja
+de contar, porque no se distingue de "Te odia CaDI" sin entender la frase.
+El log de cada mensaje guarda ahora el `motivo` (etiqueta, respuesta,
+nombre o privado), para medir la regla con datos.
 

@@ -147,9 +147,15 @@ Solo AI Agent Admin: Sacar del grupo · Cambiar modo del grupo · Borrar nota
   necesita que n8n vea todo: el bridge guarda cada mensaje por su cuenta.
 - **If** deja pasar solo los mensajes con texto que son para CaDI
   (`addressedToBot`). En grupos, eso es cuando la etiquetan con @, cuando
-  responden a un mensaje suyo o cuando la nombran (`BOT_NAME`). En privado,
-  siempre, si quien escribe tiene permiso (los privados sin permiso los
-  frena el bridge y nunca llegan a n8n).
+  responden a un mensaje suyo sin etiquetar a nadie más, o cuando la llaman
+  por el nombre (`BOT_NAME`): al principio del mensaje ("CaDI resumen",
+  "Hey CaDI, ..."), después de una coma al final ("Hacé un evento, CaDI") o
+  en una pregunta ("¿Qué opinás cadi?"). El nombre suelto no cuenta, porque
+  en el grupo "cadi" también es la salida ("Sale cadi", "vamos al Cadi").
+  Ver [`aludida.js`](./aludida.js). En privado, siempre, si quien escribe
+  tiene permiso (los privados sin permiso los frena el bridge y nunca llegan
+  a n8n). El log de cada mensaje dice por qué fue para CaDI (`motivo`:
+  `etiqueta`, `respuesta`, `nombre` o `privado`).
 - **Armar contexto** (nodo Code) arma lo que lee el modelo. Acá está la
   **personalidad** de CaDI (es la única copia: editala acá). Lo que más pesa
   en cómo suena es la parte *Que no suenes a robot*: muletillas prohibidas,
@@ -265,7 +271,7 @@ también etiqueta (dos notificaciones), dejá en `PALABRAS_TODOS` solo `@todos`.
 
 | Endpoint | Body | Qué hace |
 |---|---|---|
-| `POST /send` | `{ to, text, quotedId? }` | Manda un mensaje (a un grupo o a una persona). `quotedId` cita ese mensaje. Cada `@número` (o `@Nombre` de un integrante conocido) se manda como etiqueta real |
+| `POST /send` | `{ to, text, quotedId? }` | Manda un mensaje (a un grupo o a una persona). `quotedId` cita ese mensaje. Cada `@número` (o `@Nombre` de un integrante conocido) se manda como etiqueta real, y la negrita de Markdown (`**así**`) se pasa a la de WhatsApp (`*así*`) |
 | `POST /group/remove-participant` | `{ groupId, participants, motivo? }` | Saca gente del grupo (CaDI debe ser admin). Nunca saca a alguien de `ADMIN_JIDS` ni a CaDI |
 | `POST /group/set-mode` | `{ groupId, mode }` | `mode: "announcement"` (solo admins escriben) o `"not_announcement"` |
 | `POST /group/poll` | `{ chatId \| groupId, question, options }` | Encuesta. `options`: array o string separado por `\|`, entre 2 y 12 |
