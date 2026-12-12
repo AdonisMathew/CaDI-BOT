@@ -76,7 +76,7 @@ CaDI/
 - Filtro de permisos admin vs. usuario regular (en el track Baileys, por número o por LID)
 - Por privado solo le hablan los admins: al resto, una negativa fija y un aviso al dueño (track Baileys)
 - Aviso por mail si CaDI se cae: compu apagada, sin internet, WhatsApp o n8n caídos (track Baileys)
-- En grupos, CaDI responde solo cuando la etiquetan, la nombran o le responden un mensaje (track Baileys)
+- En grupos, CaDI responde solo cuando la etiquetan, le responden un mensaje o la llaman por el nombre ("CaDI resumen"; "Sale cadi" no cuenta) (track Baileys)
 - Acciones de administrador sobre el grupo, solo para admins: sacar participantes, cambiar quién escribe, borrar notas (track Baileys)
 - Memoria del grupo: conversación reciente, resúmenes diarios, notas y búsqueda en el historial; importación del chat exportado (track Baileys)
 - Herramientas para cualquier integrante: encuestas, eventos de WhatsApp, ubicaciones, imágenes con IA y @todos (track Baileys)

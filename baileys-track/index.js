@@ -48,6 +48,7 @@ import {
   textoAvisoPrivado,
 } from './privado.js';
 import { crearDetectorDeTodos } from './todos.js';
+import { crearDetectorDeAludida } from './aludida.js';
 
 // =====================================================================
 // 1. Config y helpers
@@ -302,6 +303,9 @@ const botUsers = () => {
 };
 const isBotJid = (jid) => !!jid && botUsers().includes(jidToNumber(jid));
 const botJid = () => normalizeJid(sock?.authState?.creds?.me?.id || '') || null;
+
+// ¿Le hablan a CaDI? "Sale cadi" no cuenta, "CaDI resumen" sí (ver aludida.js)
+const porQueEsParaCaDI = crearDetectorDeAludida({ nombre: BOT_NAME, esCaDI: isBotJid });
 
 function programarReconexion(motivo, inmediata = false) {
   if (detenido || reconexionPendiente) return;
@@ -729,15 +733,20 @@ function procesarEntrante(msg, type) {
   recordarRecibido(msg);
 
   // --- ¿El mensaje es para CaDI? ---
-  // CaDI puede aparecer con su número o con su @lid, según cómo WhatsApp
-  // direccione el grupo. Comparamos solo la parte de usuario (antes de @ y :).
+  // En un grupo: si la etiquetan con @, si responden a un mensaje suyo sin
+  // etiquetar a nadie más, o si la llaman por el nombre ("CaDI resumen"; "Sale
+  // cadi" no cuenta). CaDI puede aparecer con su número o con su @lid, según
+  // cómo WhatsApp direccione el grupo: isBotJid compara solo la parte de usuario.
   const users = botUsers();
   const tipo = getContentType(contenido);
   const contextInfo = (tipo && contenido[tipo]?.contextInfo) || {};
-  const mentionsBot = (contextInfo.mentionedJid || []).some(isBotJid); // la etiquetaron con @
-  const isReplyToBot = isBotJid(contextInfo.participant); // respondieron a un mensaje suyo
-  const mentionsName = new RegExp(`\\b${escaparRegex(BOT_NAME)}\\b`, 'i').test(text); // la nombraron
-  const addressedToBot = !isGroup || mentionsBot || isReplyToBot || mentionsName;
+  const motivo = porQueEsParaCaDI({
+    esGrupo: isGroup,
+    texto: text,
+    mencionados: contextInfo.mentionedJid || [],
+    respondeA: contextInfo.participant, // autor del mensaje citado, si es una respuesta
+  });
+  const addressedToBot = !!motivo;
 
   // Sacamos el "@numero" de CaDI del texto, para que el modelo no lo lea
   const cleanText = users.reduce((t, u) => t.replaceAll(`@${u}`, ''), text).trim() || text;
@@ -754,7 +763,7 @@ function procesarEntrante(msg, type) {
 
   // Una sola línea por mensaje (identidades sirve para cargar ADMIN_JIDS y PRIVADO_PERMITIDOS en el .env)
   logger.info(
-    { remoteJid, senderJid, identidades: ids, pushName: msg.pushName, addressedToBot, isAdmin, pideTodos },
+    { remoteJid, senderJid, identidades: ids, pushName: msg.pushName, addressedToBot, motivo, isAdmin, pideTodos },
     '📩 Mensaje entrante'
   );
 
