@@ -1323,12 +1323,14 @@ app.post('/memoria/nota/borrar', (req, res) => {
   }
 });
 
-// Para el workflow "CaDI - Resumen diario": días anteriores que todavía no tienen resumen
+// Para el workflow "CaDI - Resumen diario": días anteriores que todavía no tienen resumen.
+// Corre cada hora, porque la compu no está prendida siempre: mira los últimos 30 días
+// (?dias=) y entrega de a 6 partes (?limite=) para no ocupar Groq mucho rato seguido.
 app.get('/memoria/pendientes', async (req, res) => {
   try {
     const nombres = new Map();
     const lista = memoria.pendientesDeResumen({
-      maxDias: num(req.query.dias, 7),
+      maxDias: num(req.query.dias, 30),
       maxCaracteres: RESUMEN_MAX_CARACTERES,
       nombreDeChat: (chat) => nombres.get(chat) ?? null,
     });
@@ -1340,7 +1342,7 @@ app.get('/memoria/pendientes', async (req, res) => {
       } else nombre = memoria.nombreDe(chat) || memoria.nombrePorNumero(jidToNumber(chat));
       nombres.set(chat, nombre);
     }
-    const pendientes = lista.slice(0, num(req.query.limite, 20)).map((p) => ({ ...p, nombreChat: nombres.get(p.chat) ?? null }));
+    const pendientes = lista.slice(0, num(req.query.limite, 6)).map((p) => ({ ...p, nombreChat: nombres.get(p.chat) ?? null }));
     res.json({ success: true, cantidad: pendientes.length, pendientes });
   } catch (err) {
     logger.error({ err }, 'Error en /memoria/pendientes');

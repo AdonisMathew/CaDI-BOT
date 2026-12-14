@@ -318,7 +318,7 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
       `SELECT fecha, parte, texto FROM resumenes WHERE chat = ? AND fecha < ?
        ORDER BY fecha DESC, parte ASC LIMIT 60`
     ),
-    existeResumen: db.prepare('SELECT 1 FROM resumenes WHERE chat = ? AND fecha = ? LIMIT 1'),
+    partesResumidas: db.prepare('SELECT parte FROM resumenes WHERE chat = ? AND fecha = ?'),
     guardarResumen: db.prepare(
       `INSERT INTO resumenes (chat, fecha, parte, texto, ts) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(chat, fecha, parte) DO UPDATE SET texto = excluded.texto, ts = excluded.ts`
@@ -574,7 +574,10 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
       const salida = [];
       for (const [clave, filas] of grupos) {
         const [chat, fecha] = clave.split('|');
-        if (filas.length < minMensajes || sql.existeResumen.get(chat, fecha)) continue;
+        if (filas.length < minMensajes) continue;
+        // Solo las partes que faltan: si una tanda se cortó a mitad de un día largo
+        // (por ejemplo, porque se apagó la compu), la próxima sigue desde ahí
+        const hechas = new Set(sql.partesResumidas.all(chat, fecha).map((r) => r.parte));
         // Bloques de hasta maxCaracteres, cortando entre mensajes (nunca a la mitad de uno)
         const lineas = aLineas(filas, { soloHora: true, max: 300 }).split('\n');
         const bloques = [[]];
@@ -587,7 +590,8 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
           bloques.at(-1).push(l);
           largo += l.length + 1;
         }
-        bloques.forEach((b, i) =>
+        bloques.forEach((b, i) => {
+          if (hechas.has(i + 1)) return;
           salida.push({
             chat,
             nombreChat: nombreDeChat(chat),
@@ -596,8 +600,8 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
             partes: bloques.length,
             mensajes: filas.length,
             texto: b.join('\n'),
-          })
-        );
+          });
+        });
       }
       return salida.sort((a, b) => (a.fecha === b.fecha ? a.parte - b.parte : a.fecha < b.fecha ? -1 : 1));
     },
