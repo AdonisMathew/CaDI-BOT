@@ -360,10 +360,46 @@ pm2 save
 ```
 
 `pm2 save` guarda la lista de procesos **con su configuración**. `pm2 resurrect`
-(o el arranque automático de PM2) levanta lo último que guardaste, así que
-cada vez que cambies `ecosystem.config.cjs` hacé `pm2 delete all`,
-`pm2 start ecosystem.config.cjs` y `pm2 save`; si no, `resurrect` vuelve a la
-configuración vieja.
+levanta lo último que guardaste, así que cada vez que cambies
+`ecosystem.config.cjs` hacé `pm2 delete all`, `pm2 start ecosystem.config.cjs`
+y `pm2 save`; si no, `resurrect` vuelve a la configuración vieja. El arranque
+automático de abajo no usa `resurrect`: lee `ecosystem.config.cjs` cada vez.
+
+### Que arranque sola al iniciar sesión en Windows
+
+En Windows, PM2 no arranca solo. Y "Apagar" desde el menú Inicio, con el
+inicio rápido de Windows (viene prendido), cierra la sesión: PM2, el bridge y
+n8n se cortan aunque la compu "despierte" enseguida. La tarea **CaDI** del
+Programador de tareas corre [`arrancar.cjs`](./arrancar.cjs) cada vez que
+iniciás sesión: arranca con PM2 lo que no esté corriendo, sin abrir ventanas,
+y anota qué hizo en `data/arranque.log`. Si ya estaba todo andando, no toca
+nada.
+
+Una sola vez, desde esta carpeta, en PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\instalar-arranque.ps1
+Start-ScheduledTask -TaskName CaDI   # la arranca ya, sin cerrar sesión
+```
+
+Para sacarla: `Unregister-ScheduledTask -TaskName CaDI -Confirm:$false`.
+
+| Para... | Comando (en PowerShell) |
+|---|---|
+| Apagar CaDI hasta la próxima vez que inicies sesión | `pm2 stop all` |
+| Volver a prenderla sin cerrar sesión | `Start-ScheduledTask -TaskName CaDI` |
+| Reiniciarla (por ejemplo, después de cambiar el `.env`) | `pm2 restart all` (o solo `pm2 restart cadi-bridge`) |
+| Que deje de arrancar sola | `Disable-ScheduledTask -TaskName CaDI` (y `pm2 stop all` si está prendida) |
+| Que vuelva a arrancar sola | `Enable-ScheduledTask -TaskName CaDI` |
+| Ver si está andando | `pm2 status`; qué hizo la tarea, en `data/arranque.log` |
+
+Para prenderla conviene `Start-ScheduledTask` antes que `pm2 start`: así PM2
+queda colgado de la tarea y no de la terminal desde la que lo corriste.
+
+Arrancada así, CaDI tampoco depende de la terminal (ni de la app) desde la
+que se corrió `pm2 start`: si la cerrás, sigue andando. Lo que no cubre es la
+compu apagada o suspendida: mientras esté así, CaDI no contesta (y
+Healthchecks avisa).
 
 Comandos útiles:
 

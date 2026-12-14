@@ -404,3 +404,20 @@ Solución: se sacó ese recurso, el prompt prohíbe inventar cifras y
 resultados "ni siquiera en broma", y la búsqueda en internet se pide para
 cualquier dato del mundo que no sepa con certeza o que pueda haber cambiado.
 
+**"Apagar" no apaga: cierra la sesión, y PM2 se va con ella**
+Síntoma: CaDI estuvo caída del 12/12 a las 03:34 al 14/12 a las 15:01, sin un
+error en ningún log. Parecía que PM2 se había muerto solo.
+Causa: la notebook se apagó desde el menú Inicio. Con el inicio rápido de
+Windows, "Apagar" cierra la sesión del usuario (y todo lo que corre en ella:
+PM2, el bridge y n8n) e hiberna el resto, así que la hora de arranque del
+sistema no cambia y parece que la compu nunca se reinició. Al prenderla, nada
+volvía a levantar a CaDI. Los eventos de Windows (Kernel-Power 42 justo
+después de un User32 1074) lo muestran. Del 1 al 14 de diciembre la notebook
+estuvo prendida el 23 % del tiempo, y CaDI corrió solo en una quinta parte de
+ese rato.
+Solución: la tarea **CaDI** del Programador de tareas corre `arrancar.cjs` al
+iniciar sesión, que arranca con PM2 lo que falte (lee `ecosystem.config.cjs`,
+no depende de `pm2 save`). Así CaDI está siempre que la notebook esté prendida.
+Para que esté siempre, la compu tiene que quedar prendida (o CaDI tiene que
+correr en otra máquina).
+
