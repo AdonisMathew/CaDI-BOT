@@ -369,3 +369,38 @@ de contar, porque no se distingue de "Te odia CaDI" sin entender la frase.
 El log de cada mensaje guarda ahora el `motivo` (etiqueta, respuesta,
 nombre o privado), para medir la regla con datos.
 
+**"Resumen de las últimas 4 horas" resumía los últimos minutos**
+Síntoma: a "CaDI resumen de las últimas 4 horas", CaDI contestaba con lo
+último que se había dicho. Pedidos así son lo que más le piden: 22 en el
+historial, casi todos "CaDI resumen" o "de las últimas N horas".
+Causa: en 85 respuestas (del 3 al 12 de diciembre) el modelo no llamó nunca a
+Buscar en el historial, aunque el prompt se lo pedía: resumía con los 15
+mensajes que viajan en el contexto. Y cuando la herramienta se usaba sin
+palabras clave, traía los últimos 150 mensajes del rango recortados desde el
+final: de 4 horas quedaban los últimos minutos.
+Solución (`periodo.js`, con pruebas): el bridge reconoce el pedido y su
+período ("de hoy", "de anoche", "desde las 15", "los últimos 200 mensajes",
+"desde el último resumen"; sin período, 3 horas) y manda **todo** ese lapso
+en lugar de la conversación reciente, comprimido: sin stickers ni risas,
+juntando los mensajes seguidos de cada persona y repartiendo el espacio por
+tramos de tiempo, para que no falte ninguno. Reconoce los 22 pedidos reales,
+y no frases como "Resumen: Fulana sale a bailar" (alguien que resume) o
+"resumime la peli". Un período real de 3 horas con 700 mensajes queda en
+unos 4.500 caracteres (~1.100 tokens), comprimido en 6 ms. Buscar en el
+historial sin palabras clave usa la misma compresión.
+Lección: si el modelo no usa una herramienta para algo que se pide siempre
+igual, conviene que el bridge le alcance el dato en vez de insistir en el
+prompt.
+
+**Un chiste de datos inventados termina inventando datos**
+Síntoma: a "¿qué equipo argentino tiene más penales a favor desde el 2000?",
+CaDI contestó con un porcentaje inventado: 73,4 %. Repitió la misma cifra en
+otra pregunta de verdad.
+Causa: la personalidad tenía como recurso de humor "un dato inventado
+absurdo y preciso (73,4 %)". El modelo no distingue cuándo una cifra es
+chiste, y copió el ejemplo tal cual. Además, Buscar en internet decía "NO la
+uses para preguntas generales": justo las que terminaba inventando.
+Solución: se sacó ese recurso, el prompt prohíbe inventar cifras y
+resultados "ni siquiera en broma", y la búsqueda en internet se pide para
+cualquier dato del mundo que no sepa con certeza o que pueda haber cambiado.
+

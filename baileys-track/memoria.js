@@ -13,6 +13,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { comprimirPeriodo, detectarPedidoDeResumen, MAXIMO_DIAS, periodoATexto, porDefecto } from './periodo.js';
 
 export const ZONA_HORARIA = process.env.ZONA_HORARIA || 'America/Argentina/Tucuman';
 
@@ -80,6 +81,18 @@ function desfaseMin(ms) {
 export function localASeg(año, mes, dia, hora = 0, min = 0, seg = 0) {
   const supuesto = Date.UTC(año, mes - 1, dia, hora, min, seg);
   return Math.floor((supuesto - desfaseMin(supuesto) * 60000) / 1000);
+}
+
+// El "reloj" que usa periodo.js: el instante actual y cómo pasar "hace N días a tal hora"
+// (en la hora de Tucumán) a segundos. aSeg(1) = ayer 00:00; aSeg(0, 20) = hoy 20:00;
+// inicioDeMes(1) = el día 1 del mes pasado a las 00:00.
+export function relojLocal(ahora = ahoraSeg()) {
+  const p = partes(ahora * 1000);
+  return {
+    ahora,
+    aSeg: (diasAtras, hora = 0, min = 0) => localASeg(p.año, p.mes, p.dia - diasAtras, hora, min),
+    inicioDeMes: (mesesAtras = 0) => localASeg(p.año, p.mes - mesesAtras, 1),
+  };
 }
 
 // Interpreta lo que manda el modelo: "2026-10-24", "2026-10-24 21:00", "2026-10-24T21:00:00-03:00".
@@ -234,6 +247,7 @@ function memoriaApagada(motivo) {
     borrarNota: () => false,
     notas: nada,
     resumenesRecientes: nada,
+    periodo: () => null,
     pendientesDeResumen: nada,
     guardarResumen: () => false,
     recordarNombre: () => {},
@@ -284,11 +298,18 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
        WHERE mensajes_fts MATCH ? AND m.chat = ? AND m.ts BETWEEN ? AND ?
        ORDER BY bm25(mensajes_fts) LIMIT ?`
     ),
-    rango: db.prepare(
+    // Para resúmenes de un período (periodo.js): del más nuevo al más viejo, sin el mensaje que lo pidió
+    enPeriodo: db.prepare(
       `SELECT autor, texto, ts, es_bot FROM mensajes
-       WHERE chat = ? AND ts BETWEEN ? AND ?
+       WHERE chat = ? AND ts BETWEEN ? AND ? AND (wa_id IS NULL OR wa_id <> ?)
        ORDER BY ts DESC, id DESC LIMIT ?`
     ),
+    ultimosN: db.prepare(
+      `SELECT autor, texto, ts, es_bot FROM mensajes
+       WHERE chat = ? AND (wa_id IS NULL OR wa_id <> ?)
+       ORDER BY ts DESC, id DESC LIMIT ?`
+    ),
+    tsDeMensaje: db.prepare('SELECT ts FROM mensajes WHERE chat = ? AND wa_id = ?'),
     insertarNota: db.prepare('INSERT INTO notas (chat, texto, autor, ts) VALUES (?, ?, ?, ?)'),
     borrarNota: db.prepare('DELETE FROM notas WHERE chat = ? AND id = ?'),
     notas: db.prepare('SELECT id, texto, autor, ts FROM notas WHERE chat = ? ORDER BY id'),
@@ -328,6 +349,26 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
   }
 
   const MAX_NOTAS = Number(process.env.MEMORIA_MAX_NOTAS) || 40;
+  // Tope de mensajes que se leen para comprimir un período (un mes del grupo son ~15.000)
+  const MAX_FILAS_PERIODO = 30000;
+  const POSIBLE_PEDIDO = /resum|perd|habl|pas[oó]/i; // filtro rápido antes de detectarPedidoDeResumen
+
+  // Cuándo contestó CaDI el último pedido de resumen del chat (en los últimos días), o null.
+  // Es la respuesta de CaDI que llegó hasta 3 minutos después de un pedido de resumen.
+  function ultimoResumenContestado(chat, excluirWaId, ahora) {
+    const filas = sql.enPeriodo.all(chat, ahora - MAXIMO_DIAS * 86400, ahora, excluirWaId || '-', MAX_FILAS_PERIODO);
+    let respuesta = null; // la respuesta de CaDI más cercana después de la fila que se mira
+    for (const f of filas) {
+      if (f.es_bot) {
+        respuesta = f.ts;
+        continue;
+      }
+      if (respuesta && respuesta - f.ts <= 180 && POSIBLE_PEDIDO.test(f.texto) && detectarPedidoDeResumen(f.texto, relojLocal(f.ts))) {
+        return respuesta;
+      }
+    }
+    return null;
+  }
 
   // Pasa filas a líneas "[19/10 20:15] Juan: hola" (lo que lee el modelo)
   const aLineas = (filas, { soloHora = false, max = 280 } = {}) =>
@@ -394,6 +435,43 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
      * tildes ni mayúsculas); sin consulta, devuelve lo que se habló en el rango de fechas.
      * Devuelve { total, texto } con el resultado ya listo para el modelo.
      */
+    /**
+     * Lo que se habló en el período de un pedido de resumen (ver periodo.js), comprimido para
+     * que entre en maxCaracteres sin dejar afuera ningún tramo.
+     * Devuelve { etiqueta, desde, hasta, mensajes, conTexto, items, aviso }; items son
+     * { ts, autor, esBot, texto } u { omitidos, ts } (mensajes salteados).
+     */
+    periodo(chat, pedido, { excluirWaId = null, citadoWaId = null, maxCaracteres = 5000, ahora = ahoraSeg() } = {}) {
+      let p = pedido;
+      if (p.tipo === 'desdeCitado') {
+        const ts = citadoWaId ? sql.tsDeMensaje.get(chat, citadoWaId)?.ts : null;
+        p = ts && ts < ahora
+          ? { tipo: 'rango', desde: Math.max(ts, ahora - MAXIMO_DIAS * 86400), hasta: ahora, etiqueta: `desde el mensaje citado (${fechaHoraCorta(ts)})` }
+          : porDefecto(relojLocal(ahora), 'no encontré el mensaje desde el que lo piden');
+      } else if (p.tipo === 'desdeUltimoResumen') {
+        const ts = ultimoResumenContestado(chat, excluirWaId, ahora);
+        p = ts
+          ? { tipo: 'rango', desde: ts, hasta: ahora, etiqueta: `desde el último resumen (${fechaHoraCorta(ts)})` }
+          : porDefecto(relojLocal(ahora), `no encontré un resumen anterior en los últimos ${MAXIMO_DIAS} días`);
+      }
+      const filas = (p.tipo === 'ultimos'
+        ? sql.ultimosN.all(chat, excluirWaId || '-', p.cantidad)
+        : sql.enPeriodo.all(chat, p.desde, p.hasta, excluirWaId || '-', MAX_FILAS_PERIODO)
+      ).reverse();
+      // La conversación muestra solo la hora si es de hoy, y fecha y hora si no (etiquetaTiempo)
+      const largoHora = filas.length && fechaISO(filas[0].ts) !== fechaISO(ahora) ? 11 : 5;
+      const c = comprimirPeriodo(filas, { maxCaracteres, largoHora });
+      return {
+        etiqueta: p.etiqueta,
+        desde: p.tipo === 'ultimos' ? filas[0]?.ts ?? ahora : p.desde,
+        hasta: p.tipo === 'ultimos' ? filas[filas.length - 1]?.ts ?? ahora : p.hasta,
+        mensajes: c.mensajes,
+        conTexto: c.conTexto,
+        items: c.items,
+        aviso: p.aviso || null,
+      };
+    },
+
     buscar(chat, { consulta = '', desde = null, hasta = null, autor = '', limite = 15, maxCaracteres = 3500 } = {}) {
       const ini = desde ?? 0;
       const fin = hasta ?? ahoraSeg() + 60;
@@ -415,9 +493,20 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
         }
         filas = filas.slice(0, limite).sort((a, b) => a.ts - b.ts);
       } else {
-        // Sin palabras clave: lo último que se habló en el rango (por defecto, las últimas 12 horas)
+        // Sin palabras clave: todo lo que se habló en el rango (por defecto, las últimas 12 horas),
+        // comprimido para que entre sin dejar afuera ningún tramo. Antes traía los últimos 150
+        // mensajes recortados desde el final: de un rango de horas quedaban los últimos minutos.
         const iniRango = desde ?? ahoraSeg() - 12 * 3600;
-        filas = sql.rango.all(chat, iniRango, fin, autorN ? 1500 : 150).filter(delAutor).slice(0, 150).reverse();
+        const leidas = sql.enPeriodo.all(chat, iniRango, fin, '-', MAX_FILAS_PERIODO);
+        filas = leidas.filter(delAutor).reverse();
+        if (!filas.length) return { total: 0, texto: 'No encontré mensajes guardados en ese rango.' };
+        const c = comprimirPeriodo(filas, { maxCaracteres, largoHora: 11 }); // "12/12 20:15"
+        const tope = leidas.length >= MAX_FILAS_PERIODO ? ` (el rango es muy largo: solo los últimos ${MAX_FILAS_PERIODO})` : '';
+        const nota = c.items.some((it) => it.omitidos) ? '; es todo el período comprimido, sin stickers ni risas ("…" marca mensajes salteados)' : '';
+        return {
+          total: filas.length,
+          texto: `Encontré ${filas.length} mensaje(s) del ${fechaHoraCorta(filas[0].ts)} al ${fechaHoraCorta(filas[filas.length - 1].ts)}${tope}${nota}:\n${periodoATexto(c.items, fechaHoraCorta)}`,
+        };
       }
 
       if (!filas.length) {
