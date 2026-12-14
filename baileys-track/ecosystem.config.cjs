@@ -38,6 +38,9 @@ module.exports = {
       script: N8N_BIN,
       args: 'start',
       interpreter: 'node',
+      // Que los procesos que lanza n8n (su "task runner") no abran una ventana de
+      // terminal vacía en Windows. Ver ocultar-ventanas.cjs
+      node_args: ['--require', path.join(__dirname, 'ocultar-ventanas.cjs')],
       autorestart: true,
       exp_backoff_restart_delay: 5000,
       max_memory_restart: '1500M',
