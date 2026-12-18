@@ -225,6 +225,15 @@ CREATE TABLE IF NOT EXISTS resumenes (
   PRIMARY KEY (chat, fecha, parte)
 );
 
+-- Lo que CaDI mandó por su cuenta (intervenciones.js), para no repetirlo
+CREATE TABLE IF NOT EXISTS intervenciones (
+  chat  TEXT    NOT NULL,
+  tipo  TEXT    NOT NULL,               -- 'cumple' o 'agenda' ('ensayo-...' si fue una prueba)
+  clave TEXT    NOT NULL,               -- la fecha del cumple, o el domingo de ese finde
+  ts    INTEGER NOT NULL,
+  PRIMARY KEY (chat, tipo, clave)
+);
+
 CREATE TABLE IF NOT EXISTS nombres (
   jid    TEXT PRIMARY KEY,
   nombre TEXT NOT NULL,
@@ -250,6 +259,8 @@ function memoriaApagada(motivo) {
     periodo: () => null,
     pendientesDeResumen: nada,
     guardarResumen: () => false,
+    intervenciones: nada,
+    registrarIntervencion: () => false,
     recordarNombre: () => {},
     nombreDe: () => null,
     nombrePorNumero: () => null,
@@ -318,6 +329,8 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
       `SELECT fecha, parte, texto FROM resumenes WHERE chat = ? AND fecha < ?
        ORDER BY fecha DESC, parte ASC LIMIT 60`
     ),
+    intervenciones: db.prepare('SELECT tipo, clave, ts FROM intervenciones WHERE chat = ? AND ts >= ?'),
+    registrarIntervencion: db.prepare('INSERT OR REPLACE INTO intervenciones (chat, tipo, clave, ts) VALUES (?, ?, ?, ?)'),
     partesResumidas: db.prepare('SELECT parte FROM resumenes WHERE chat = ? AND fecha = ?'),
     guardarResumen: db.prepare(
       `INSERT INTO resumenes (chat, fecha, parte, texto, ts) VALUES (?, ?, ?, ?, ?)
@@ -535,6 +548,15 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
     /** @returns {{id, texto, autor, ts}[]} */
     notas(chat) {
       return sql.notas.all(chat);
+    },
+
+    /** Lo que CaDI mandó por su cuenta en los últimos días: [{ tipo, clave, fecha }] */
+    intervenciones(chat, { dias = 10 } = {}) {
+      return sql.intervenciones.all(chat, ahoraSeg() - dias * 86400).map((f) => ({ tipo: f.tipo, clave: f.clave, fecha: fechaISO(f.ts) }));
+    },
+
+    registrarIntervencion(chat, tipo, clave) {
+      return sql.registrarIntervencion.run(chat, tipo, clave, ahoraSeg()).changes > 0;
     },
 
     /** Resúmenes de los últimos días (sin contar hoy), del más viejo al más nuevo */

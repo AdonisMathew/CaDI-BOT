@@ -80,10 +80,9 @@ CaDI/
 - Acciones de administrador sobre el grupo, solo para admins: sacar participantes, cambiar quién escribe, borrar notas (track Baileys)
 - Memoria del grupo: conversación reciente, resúmenes diarios, notas y búsqueda en el historial; importación del chat exportado (track Baileys)
 - Herramientas para cualquier integrante: encuestas, eventos de WhatsApp, ubicaciones, imágenes con IA y @todos (track Baileys)
+- Lee la descripción del grupo (cumpleaños, alias, direcciones) cuando le preguntan por algo de eso (track Baileys)
+- Intervenciones: saluda los cumpleaños y manda planes reales para el finde sin que la llamen, como mucho una por día (track Baileys)
 - Sabe que está en Tucumán: fecha y hora local, búsquedas y lugares con prioridad en Tucumán (track Baileys)
-
-**Pendientes**
-- Intervenciones autónomas de CaDI sin ser mencionada (Schedule Trigger)
 
 ## Nota honesta sobre el track de Baileys
 

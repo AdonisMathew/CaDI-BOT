@@ -22,6 +22,8 @@ nunca con tu número personal ni con el chip de Cloud API que ya tenés andando.
 | Eventos de WhatsApp (con confirmación de asistencia) | todos | "CaDI, creá un evento para el asado del sábado a las 21" |
 | Ubicaciones (pin del mapa) | todos | "CaDI, mandá la ubicación de la Plaza Independencia" |
 | Imágenes con IA | todos (con topes diarios) | "CaDI, hacé una imagen de un robot tomando mate" |
+| Datos de la descripción del grupo (cumpleaños, alias, direcciones) | todos | "CaDI, ¿cuál es el alias de Vale?" |
+| Saludar cumpleaños y mandar planes para el finde | nadie lo pide: lo hace sola | ver 5.3 |
 | Buscar en internet | todos | "CaDI, ¿cómo está el clima?" (asume Tucumán) |
 | Sacar gente, cambiar quién escribe, borrar notas | solo admins (`ADMIN_JIDS`) | "CaDI, sacá a @Juan" |
 | Hablarle por privado | solo admins y `PRIVADO_PERMITIDOS` | al resto le contesta una negativa y te avisa |
@@ -117,6 +119,7 @@ Hay dos workflows:
 
 - [`workflow.json`](./workflow.json): **BOT WhatsApp - Baileys (AI Agent)**, el que contesta.
 - [`workflow-resumen-diario.json`](./workflow-resumen-diario.json): **CaDI - Resumen diario**, opcional (ver 5.2).
+- [`workflow-intervenciones.json`](./workflow-intervenciones.json): **CaDI - Intervenciones**, opcional (ver 5.3).
 
 ### 5.1 Workflow principal
 
@@ -218,6 +221,37 @@ pendiente, la corrida termina enseguida y no llama a Groq.
 CaDI ve los resúmenes de los últimos 3 días (`RESUMENES_DIAS`), así puede
 seguir una charla de ayer sin que nadie se la cuente. Con **Probar ahora**
 lo podés correr en el momento, sin esperar a la hora siguiente.
+
+### 5.3 Intervenciones: CaDI habla sin que la llamen (opcional)
+
+- **Cumpleaños:** los lee de la descripción del grupo y saluda ese día, entre
+  las 10 y las 22. Si la compu estuvo apagada, saluda tarde, hasta las 14 del
+  día siguiente.
+- **Agenda del finde:** una vez por semana, entre el jueves a las 17 y el
+  sábado a las 15, manda de 2 a 6 planes sacados de las notas de La Gaceta y
+  Contexto Tucumán, con el enlace.
+
+Como mucho una por día en cada grupo, y nunca de noche. Para activarlas:
+
+1. En el `.env`, poné en `INTERVENCIONES_GRUPOS` el id del grupo (sale de
+   <http://localhost:3001/grupos>) y en `INTERVENCIONES_ENSAYO` el de un grupo
+   de prueba. Mientras haya ensayo, nada llega al grupo real.
+2. Para la agenda, cargá también `TAVILY_API_KEY`. Reiniciá el bridge.
+3. Importá `workflow-intervenciones.json`, elegí la credencial de Groq en
+   **Groq (intervenciones)** y activalo. Pregunta cada hora, a los 30 minutos,
+   para no pisarse con el resumen diario.
+4. Revisá en <http://localhost:3001/intervenciones/estado> qué cumpleaños
+   entendió. Con **Probar la agenda** mandás una al grupo de ensayo.
+5. Cuando te guste, borrá el valor de `INTERVENCIONES_ENSAYO` y reiniciá.
+
+Cómo evita inventar planes ([`agenda.js`](./agenda.js)): el modelo elige y
+acorta, pero cada plan cita un párrafo de la nota, y el bridge comprueba que el
+día, la hora, el nombre y el lugar estén en ese párrafo. Lo que no coincide se
+descarta, y con menos de 2 planes no manda nada. Las notas de otra semana se
+descartan por la fecha ("viernes 19" tiene que ser viernes de verdad).
+
+En la descripción, los cumpleaños van debajo de un título que diga "cumple", uno
+por renglón: `Vale 3/3`, `3 de marzo - Vale` o agrupados por mes.
 
 ## 6. Memoria
 
