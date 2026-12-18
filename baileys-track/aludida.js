@@ -41,9 +41,10 @@ export function crearDetectorDeNombre(nombre) {
   const noLlaman = DESPUES_QUE_NO_LLAMAN.map(escapar).join('|');
 
   // Al principio: signos o emojis opcionales ("¿", "*"), un saludo opcional y el nombre.
-  // No cuenta si el mensaje empieza etiquetando a otro ("@Juan cadi dice que...").
+  // No cuenta si el mensaje empieza etiquetando a otro ("@Juan cadi dice que...") ni si es
+  // una lista que habla de ella ("- CaDI ya arranca sola\n- CaDI ya responde...").
   const alPrincipio = new RegExp(
-    `^[^\\p{L}\\p{N}@]*(?:(?:${saludos})[\\s,.!]+)?${n}${finDePalabra}(?![^\\p{L}\\p{N}]*(?:${noLlaman})${finDePalabra})`,
+    `^(?!\\s*[-–—•*]\\s)[^\\p{L}\\p{N}@]*(?:(?:${saludos})[\\s,.!]+)?${n}${finDePalabra}(?![^\\p{L}\\p{N}]*(?:${noLlaman})${finDePalabra})`,
     'iu'
   );
   // Después de una coma, y seguido del final del mensaje o de un signo:

@@ -160,7 +160,9 @@ Solo AI Agent Admin: Sacar del grupo · Cambiar modo del grupo · Borrar nota
   **personalidad** de CaDI (es la única copia: editala acá). Lo que más pesa
   en cómo suena es la parte *Que no suenes a robot*: muletillas prohibidas,
   reaccionar a un detalle del mensaje y no repetir la forma de las últimas
-  respuestas. Separa dos cosas a propósito:
+  respuestas. Lo que más pesa en si cae bien es *Primero mirá qué te piden*:
+  a lo que preguntan en serio contesta directo, sin ironía, y los chistes son
+  sobre la situación o sobre ella misma. Separa dos cosas a propósito:
   - `systemPrompt`: personalidad y reglas. **No cambia** entre mensajes,
     porque Groq guarda en caché el comienzo de cada pedido y los tokens
     cacheados **no cuentan** para el límite de 8.000 por minuto.
@@ -457,6 +459,11 @@ Cómo avisa:
   20s a que vuelva la conexión antes de dar error.
 - **n8n está caído o arrancando:** el mensaje se reintenta durante ~1 minuto
   (a los 3s, 10s, 20s y 30s) antes de descartarlo.
+- **Le escriben muchas veces seguidas:** Groq acepta 8.000 tokens por minuto en
+  cada modelo (`GROQ_TOKENS_POR_MINUTO`) y una respuesta pide unos 3.800. Cada
+  pedido reserva su turno ([`turnos.js`](./turnos.js)): los primeros cuatro salen
+  enseguida y los demás esperan unos segundos, en orden. Si un pedido tuviera
+  que esperar más de 2 minutos, no se contesta y queda anotado en el log.
 - **Mensajes viejos tras un corte:** no se contestan los de más de 5 minutos
   (`MAX_ANTIGUEDAD_SEG`), pero sí se guardan en la memoria.
 - **Logout o sesión abierta en otro lado:** no reintenta (no tiene sentido);

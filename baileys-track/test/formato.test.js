@@ -1,7 +1,7 @@
 // Pruebas de formato.js. Correr con: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aFormatoWhatsApp } from '../formato.js';
+import { aFormatoWhatsApp, sinDatosInternos } from '../formato.js';
 
 test('pasa la negrita de Markdown a la de WhatsApp', () => {
   assert.equal(aFormatoWhatsApp('- **28/12**: se confirmó la fecha'), '- *28/12*: se confirmó la fecha');
@@ -25,4 +25,17 @@ test('no toca lo que ya está en formato de WhatsApp ni otros asteriscos', () =>
 test('acepta textos vacíos', () => {
   assert.equal(aFormatoWhatsApp(''), '');
   assert.equal(aFormatoWhatsApp(undefined), '');
+});
+
+test('borra los datos internos que copia el modelo, con o sin la palabra SISTEMA', () => {
+  assert.equal(sinDatosInternos('Solo una, Ana.\n[remitente=Ana., nivel_acceso=ADMINISTRADOR]'), 'Solo una, Ana.');
+  assert.equal(sinDatosInternos('[SISTEMA - NO MOSTRAR AL USUARIO: remitente=Ana, nivel_acceso=USUARIO_REGULAR]\nHola'), 'Hola');
+  assert.equal(sinDatosInternos('Dale. [nivel_acceso = USUARIO_REGULAR]'), 'Dale.');
+});
+
+test('no toca otros corchetes', () => {
+  for (const t of ['El sábado [a confirmar] a las 21', '[14/12 16:51] Ana: hola', 'el remitente es Ana']) {
+    assert.equal(sinDatosInternos(t), t, t);
+  }
+  assert.equal(sinDatosInternos(undefined), '');
 });

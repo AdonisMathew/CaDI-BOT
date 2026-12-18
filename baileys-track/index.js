@@ -51,8 +51,9 @@ import {
 } from './privado.js';
 import { crearDetectorDeTodos } from './todos.js';
 import { crearDetectorDeAludida } from './aludida.js';
-import { aFormatoWhatsApp } from './formato.js';
+import { aFormatoWhatsApp, sinDatosInternos } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
+import { crearTurnos } from './turnos.js';
 
 // =====================================================================
 // 1. Config y helpers
@@ -102,6 +103,10 @@ const RESUMENES_DIAS = num(process.env.RESUMENES_DIAS, 3); // resúmenes diarios
 const NOTAS_MAX_CARACTERES = num(process.env.NOTAS_MAX_CARACTERES, 1200);
 // "CaDI resumen de las últimas 4 horas": el período comprimido que ve el modelo (~4 caracteres por token)
 const PERIODO_MAX_CARACTERES = num(process.env.PERIODO_MAX_CARACTERES, 5000);
+// Pedidos seguidos: cada uno espera su turno para no pasarse del límite de Groq (ver turnos.js)
+const TOKENS_POR_RESPUESTA = 3800; // lo que pide una respuesta típica, medido en n8n
+const TOKENS_POR_RESUMEN = 5100; // con el período completo en el contexto
+const turnos = crearTurnos({ tokensPorMinuto: num(process.env.GROQ_TOKENS_POR_MINUTO, 8000) });
 const RESUMEN_MAX_CARACTERES = num(process.env.RESUMEN_MAX_CARACTERES, 12000); // por pedido a Groq
 const MEMORIA_DIAS = num(process.env.MEMORIA_DIAS, 0); // 0 = no borrar nunca
 
@@ -215,13 +220,6 @@ ADMIN_JIDS.forEach(rememberJid); // los admins se conocen desde el arranque
 const hecho = (res, resultado, extra = {}) => res.json({ success: true, resultado: `HECHO: ${resultado}`, ...extra });
 const noHecho = (res, error, extra = {}) =>
   res.json({ success: false, resultado: `NO SE REALIZÓ. Motivo: ${error}`, error, ...extra });
-
-// Red de seguridad: si el modelo repite la etiqueta interna de permisos, se borra antes de enviar
-const limpiarSistema = (texto) =>
-  String(texto ?? '')
-    .replace(/\[\s*SISTEMA\b[^\]]*\]/gi, '')
-    .replace(/[ \t]+\n/g, '\n')
-    .trim();
 
 // =====================================================================
 // 2. Memoria y caché de grupos
@@ -811,6 +809,21 @@ function procesarEntrante(msg, type) {
 
   // Sin await: si n8n tarda, no frena la recepción de los mensajes siguientes
   (async () => {
+    // Si llegan muchos pedidos juntos, este espera unos segundos. El contexto se
+    // arma después de esperar, así incluye lo que CaDI ya contestó a los anteriores
+    if (addressedToBot) {
+      const esResumen = isGroup && detectarPedidoDeResumen(cleanText, relojLocal(), { nombre: BOT_NAME });
+      const espera = turnos.reservar(esResumen ? TOKENS_POR_RESUMEN : TOKENS_POR_RESPUESTA);
+      if (espera === null) {
+        logger.warn({ chat: remoteJid, messageId: msg.key.id }, '⏳ Demasiados pedidos seguidos: este queda sin contestar');
+        return;
+      }
+      if (espera > 0) {
+        logger.info({ chat: remoteJid, messageId: msg.key.id, esperaSeg: Math.round(espera / 1000) }, '⏳ Pedidos seguidos: este espera su turno');
+        await esperar(espera);
+      }
+    }
+
     let etiquetarTodos = false;
     let etiquetarTodosEspera = null;
     if (pideTodos) {
@@ -955,7 +968,7 @@ app.post('/send', async (req, res) => {
   try {
     const { to, quotedId } = req.body;
     // "**negrita**" de Markdown -> "*negrita*" de WhatsApp (ver formato.js)
-    let text = aFormatoWhatsApp(limpiarSistema(req.body.text));
+    let text = aFormatoWhatsApp(sinDatosInternos(req.body.text));
 
     if (!to || !text) {
       return res.status(400).json({ success: false, error: 'Faltan "to" o "text".' });
@@ -1301,7 +1314,7 @@ app.post('/memoria/buscar', (req, res) => {
 // Guarda una nota permanente del chat. body: { chatId, texto, autor? }
 app.post('/memoria/nota', (req, res) => {
   try {
-    const r = memoria.guardarNota(req.body.chatId, limpiarSistema(req.body.texto), req.body.autor || null);
+    const r = memoria.guardarNota(req.body.chatId, sinDatosInternos(req.body.texto), req.body.autor || null);
     if (!r.ok) return noHecho(res, r.error);
     hecho(res, `se guardó la nota #${r.id}.`);
   } catch (err) {
@@ -1354,7 +1367,7 @@ app.get('/memoria/pendientes', async (req, res) => {
 app.post('/memoria/resumen', (req, res) => {
   try {
     const { chat, fecha, parte } = req.body;
-    const texto = limpiarSistema(req.body.texto);
+    const texto = sinDatosInternos(req.body.texto);
     if (!memoria.guardarResumen(chat, fecha, parte, texto)) return noHecho(res, 'faltan datos (chat, fecha YYYY-MM-DD o texto).');
     logger.info({ chat, fecha, parte }, '📝 Resumen diario guardado');
     hecho(res, 'resumen guardado.');

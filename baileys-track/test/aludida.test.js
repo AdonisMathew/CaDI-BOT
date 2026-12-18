@@ -73,6 +73,8 @@ test('no la llaman cuando "cadi" es la salida del grupo o se habla de ella', () 
     'Ya parecen el bot CaDI de tanto que duermen',
     'Bueno, cadi el sábado',
     '@Juan cadi dice que sos un capo',
+    '- CaDI ya inicia sola\n- CaDI ya responde solo cuando le hablan\n- CaDI genera un resumen cada hora',
+    '• CaDI 24/7',
     'CADI AWARDS',
     '🏆 *CADI AWARDS — NOVIEMBRE 2026* 🏆',
   ]) {
