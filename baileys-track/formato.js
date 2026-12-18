@@ -9,6 +9,18 @@
 // y la negrita no cruza de una línea a otra.
 const NEGRITA_MARKDOWN = /(?<![\p{L}\p{N}*])\*\*(?=\S)([^\n]*?\S)\*\*(?![\p{L}\p{N}*])/gu;
 
+// Los datos internos que el modelo recibe con cada mensaje ("[SISTEMA - NO MOSTRAR...:
+// remitente=..., nivel_acceso=...]"). A veces los copia en la respuesta, y no siempre con
+// la palabra SISTEMA: el 14/12 salió al grupo "[remitente=..., nivel_acceso=...]".
+const DATOS_INTERNOS = /\[\s*SISTEMA\b[^\]]*\]|\[[^\]]*\b(?:nivel_acceso|remitente)\s*=[^\]]*\]/gi;
+
+export function sinDatosInternos(texto) {
+  return String(texto ?? '')
+    .replace(DATOS_INTERNOS, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .trim();
+}
+
 export function aFormatoWhatsApp(texto) {
   return String(texto ?? '').replace(NEGRITA_MARKDOWN, '*$1*');
 }
