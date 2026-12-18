@@ -104,8 +104,8 @@ const NOTAS_MAX_CARACTERES = num(process.env.NOTAS_MAX_CARACTERES, 1200);
 // "CaDI resumen de las últimas 4 horas": el período comprimido que ve el modelo (~4 caracteres por token)
 const PERIODO_MAX_CARACTERES = num(process.env.PERIODO_MAX_CARACTERES, 5000);
 // Pedidos seguidos: cada uno espera su turno para no pasarse del límite de Groq (ver turnos.js)
-const TOKENS_POR_RESPUESTA = 3600; // lo que pide una respuesta típica, medido en n8n
-const TOKENS_POR_RESUMEN = 4900; // con el período completo en el contexto
+const TOKENS_POR_RESPUESTA = 3800; // lo que pide una respuesta típica, medido en n8n
+const TOKENS_POR_RESUMEN = 5100; // con el período completo en el contexto
 const turnos = crearTurnos({ tokensPorMinuto: num(process.env.GROQ_TOKENS_POR_MINUTO, 8000) });
 const RESUMEN_MAX_CARACTERES = num(process.env.RESUMEN_MAX_CARACTERES, 12000); // por pedido a Groq
 const MEMORIA_DIAS = num(process.env.MEMORIA_DIAS, 0); // 0 = no borrar nunca

@@ -450,7 +450,7 @@ pendiente, la corrida no llama a Groq.
 Síntoma: en una ráfaga del 17/12, CaDI contestó dos veces "Mis circuitos no
 lograron completar el procesamiento".
 Causa: Groq acepta 8.000 tokens por minuto en cada modelo y una respuesta pide
-unos 3.600. Con 8 o 9 pedidos en un minuto se llenaron el principal y el de
+unos 3.600 (3.800 con la personalidad del 18/12). Con 8 o 9 pedidos en un minuto se llenaron el principal y el de
 respaldo, y el reintento de n8n, 1 segundo después, también chocó. A esos dos
 pedidos les faltaban 7 y 2 segundos.
 Solución (`turnos.js`, con pruebas): el bridge lleva la cuenta de los dos
@@ -458,6 +458,19 @@ modelos y cada pedido espera lo justo antes de pasar a n8n.
 Calibrarlo con datos cambió el resultado. Suponiendo que Groq descuenta el
 pedido entero, 23 de 95 mensajes reales habrían esperado unos 45 segundos.
 Descontando el 80 % (no cobra la parte del prompt que se repite), la
-simulación da exactamente las dos fallas que hubo; con esa cuenta esperan 7 de
-95, unos 15 segundos, y no falla ninguno.
+simulación da exactamente las dos fallas que hubo; con esa cuenta esperan 14
+de 95, unos 8 segundos (25 como mucho), y no falla ninguno.
+
+**Un personaje que se burla de todos termina cansando al grupo**
+Síntoma: el 17/12 alguien se fue del grupo por CaDI y otros pidieron sacarla.
+La queja más clara: "le preguntás el clima y te responde con ironía".
+Causa: el prompt pedía "desprecio apenas disimulado", "halago envenenado" y
+"una sola estocada" también en lo serio. El modelo lo cumplió: la mayoría de las
+respuestas insinuaban que quien escribía era tonto o poco original, incluso a
+un "gracias". Además se repetía (13 de 73 empezaban con "Ah,") y el remate
+tapaba errores, como inventar un plan del viernes en vez de buscarlo.
+Solución: lo primero que decide ahora es si le preguntan en serio; en ese caso
+contesta directo. El humor apunta a la situación o a ella misma.
+Lección: lo que el prompt pide "en cada respuesta" aparece en cada respuesta.
+Una burla suelta da gracia; cuarenta seguidas son maltrato.
 

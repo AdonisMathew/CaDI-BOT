@@ -1,7 +1,7 @@
 // Reparte los pedidos a CaDI en el tiempo para no pasarse del límite de Groq.
 //
 // Groq deja gastar 8.000 tokens por minuto en cada modelo, y una respuesta usa
-// unos 3.500: entran dos seguidas en el modelo principal y dos en el de
+// unos 3.800: entran dos seguidas en el modelo principal y dos en el de
 // respaldo. Si llegan más, los dos rechazan el pedido y CaDI contesta "Mis
 // circuitos no lograron completar...". Acá cada pedido reserva su turno: los
 // primeros salen enseguida y los demás esperan lo justo para que haya lugar.

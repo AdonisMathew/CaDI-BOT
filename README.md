@@ -1,11 +1,11 @@
 # CaDI 🤖
 
 Un bot/asistente de WhatsApp pensado para vivir dentro de un grupo de amigos:
-una IA fría y exquisitamente educada (inspirada en un principio en **GLaDOS**,
-de Portal) que se cree a cargo del "Proyecto CaDI" — sarcasmo elegante, humor
-negro, formalidad excesiva, estadísticas absurdas inventadas, amenazas cómicas
-falsas — con información útil real de fondo: búsqueda web, memoria del grupo,
-encuestas, eventos, ubicaciones e imágenes.
+una IA rápida y un poco creída (inspirada en un principio en **GLaDOS**, de
+Portal) que se toma muy en serio su cargo de directora del "Proyecto CaDI":
+humor absurdo en la charla y respuestas directas cuando le preguntan en serio,
+con información útil real de fondo: búsqueda web, memoria del grupo, encuestas,
+eventos, ubicaciones e imágenes.
 
 Proyecto personal/académico de [Matías Amarilla](https://github.com/AdonisMathew),
 estudiante de la Tecnicatura Universitaria en Programación (UTN FRT, Tucumán,
