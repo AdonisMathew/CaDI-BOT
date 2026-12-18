@@ -197,18 +197,25 @@ al webhook, cargá una clave en `N8N_WEBHOOK_TOKEN` del `.env` y en
 ### 5.2 Resumen diario (opcional)
 
 Importá `workflow-resumen-diario.json` igual que el anterior, elegí la
-credencial de Groq en **Groq (resúmenes)** y activalo. Todos los días a las
-4 de la mañana:
+credencial de Groq en **Groq (resúmenes)** y activalo. Cada hora, en punto:
 
 1. Le pide al bridge los días anteriores que todavía no tienen resumen
    (`GET /memoria/pendientes`), partidos en bloques que entran en un pedido.
+   Mira los últimos 30 días (`?dias=`) y entrega hasta 6 bloques por vez
+   (`?limite=`); si quedan más, siguen en la hora siguiente.
 2. Resume cada bloque con `gpt-oss-20b` (no gasta la cuota del modelo
    principal) y lo guarda (`POST /memoria/resumen`).
 3. Espera 1 minuto entre bloques para no pasarse del límite por minuto.
 
+Corre cada hora y no una vez por día porque la compu no está prendida
+siempre: lo que se perdió mientras estaba apagada se pone al día en la
+primera hora en que esté prendida. Si una tanda se corta a mitad de un día
+largo, la siguiente hace solo los bloques que faltan. Si no hay nada
+pendiente, la corrida termina enseguida y no llama a Groq.
+
 CaDI ve los resúmenes de los últimos 3 días (`RESUMENES_DIAS`), así puede
 seguir una charla de ayer sin que nadie se la cuente. Con **Probar ahora**
-lo podés correr en el momento, sin esperar a las 4.
+lo podés correr en el momento, sin esperar a la hora siguiente.
 
 ## 6. Memoria
 

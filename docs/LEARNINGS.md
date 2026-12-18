@@ -421,3 +421,28 @@ no depende de `pm2 save`). Así CaDI está siempre que la notebook esté prendid
 Para que esté siempre, la compu tiene que quedar prendida (o CaDI tiene que
 correr en otra máquina).
 
+**Una ventana vacía que no hay que cerrar: "n8n task-runner"**
+Síntoma: desde que CaDI arranca con la tarea, queda abierta una ventana de
+terminal vacía llamada "n8n task-runner".
+Causa: n8n corre los nodos Code (como Armar contexto) en un proceso aparte, el
+task runner, y lo lanza sin `windowsHide`. Antes PM2 se arrancaba desde una
+terminal y nadie lo notaba. Ahora arranca desde la tarea y n8n queda sin
+consola, así que Windows le abre al runner una ventana propia. Cerrarla corta
+el runner.
+Solución: `ocultar-ventanas.cjs`, que PM2 carga antes que n8n (`node_args`),
+hace que todo proceso que lance n8n arranque sin ventana. Probado con un
+proceso armado igual que PM2: la consola queda oculta y no aparece ninguna
+ventana.
+
+**Un resumen diario a las 4 de la mañana en una compu que se apaga a la noche**
+Síntoma: CaDI no tenía resúmenes de ningún día desde el 29/11. Faltaban 14
+días del grupo (28 bloques).
+Causa: el workflow corría a las 4 AM, y a esa hora la notebook casi siempre
+está apagada; en un mes corrió dos veces. n8n no recupera las corridas que se
+perdieron con la compu apagada. Además, un día ya contaba como resumido con
+que tuviera la primera parte: si una tanda se cortaba a mitad de un día largo,
+el resto de ese día no se resumía nunca.
+Solución: corre cada hora, mira 30 días para atrás y hace hasta 6 bloques por
+vez; el bridge entrega solo las partes que faltan de cada día. Si no hay nada
+pendiente, la corrida no llama a Groq.
+

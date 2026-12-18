@@ -7,7 +7,7 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "0 4 * * *"
+              "expression": "0 * * * *"
             }
           ]
         }
@@ -19,7 +19,7 @@
         300
       ],
       "id": "eb2a7d22-2fc2-522b-975f-f3f54524760f",
-      "name": "Todos los días a las 4"
+      "name": "Cada hora"
     },
     {
       "parameters": {},
@@ -173,7 +173,7 @@
   ],
   "pinData": {},
   "connections": {
-    "Todos los días a las 4": {
+    "Cada hora": {
       "main": [
         [
           {
