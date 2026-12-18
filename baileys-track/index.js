@@ -53,6 +53,7 @@ import { crearDetectorDeTodos } from './todos.js';
 import { crearDetectorDeAludida } from './aludida.js';
 import { aFormatoWhatsApp } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
+import { crearTurnos } from './turnos.js';
 
 // =====================================================================
 // 1. Config y helpers
@@ -102,6 +103,10 @@ const RESUMENES_DIAS = num(process.env.RESUMENES_DIAS, 3); // resúmenes diarios
 const NOTAS_MAX_CARACTERES = num(process.env.NOTAS_MAX_CARACTERES, 1200);
 // "CaDI resumen de las últimas 4 horas": el período comprimido que ve el modelo (~4 caracteres por token)
 const PERIODO_MAX_CARACTERES = num(process.env.PERIODO_MAX_CARACTERES, 5000);
+// Pedidos seguidos: cada uno espera su turno para no pasarse del límite de Groq (ver turnos.js)
+const TOKENS_POR_RESPUESTA = 3600; // lo que pide una respuesta típica, medido en n8n
+const TOKENS_POR_RESUMEN = 4900; // con el período completo en el contexto
+const turnos = crearTurnos({ tokensPorMinuto: num(process.env.GROQ_TOKENS_POR_MINUTO, 8000) });
 const RESUMEN_MAX_CARACTERES = num(process.env.RESUMEN_MAX_CARACTERES, 12000); // por pedido a Groq
 const MEMORIA_DIAS = num(process.env.MEMORIA_DIAS, 0); // 0 = no borrar nunca
 
@@ -811,6 +816,21 @@ function procesarEntrante(msg, type) {
 
   // Sin await: si n8n tarda, no frena la recepción de los mensajes siguientes
   (async () => {
+    // Si llegan muchos pedidos juntos, este espera unos segundos. El contexto se
+    // arma después de esperar, así incluye lo que CaDI ya contestó a los anteriores
+    if (addressedToBot) {
+      const esResumen = isGroup && detectarPedidoDeResumen(cleanText, relojLocal(), { nombre: BOT_NAME });
+      const espera = turnos.reservar(esResumen ? TOKENS_POR_RESUMEN : TOKENS_POR_RESPUESTA);
+      if (espera === null) {
+        logger.warn({ chat: remoteJid, messageId: msg.key.id }, '⏳ Demasiados pedidos seguidos: este queda sin contestar');
+        return;
+      }
+      if (espera > 0) {
+        logger.info({ chat: remoteJid, messageId: msg.key.id, esperaSeg: Math.round(espera / 1000) }, '⏳ Pedidos seguidos: este espera su turno');
+        await esperar(espera);
+      }
+    }
+
     let etiquetarTodos = false;
     let etiquetarTodosEspera = null;
     if (pideTodos) {

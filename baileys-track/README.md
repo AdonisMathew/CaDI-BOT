@@ -457,6 +457,11 @@ Cómo avisa:
   20s a que vuelva la conexión antes de dar error.
 - **n8n está caído o arrancando:** el mensaje se reintenta durante ~1 minuto
   (a los 3s, 10s, 20s y 30s) antes de descartarlo.
+- **Le escriben muchas veces seguidas:** Groq acepta 8.000 tokens por minuto en
+  cada modelo (`GROQ_TOKENS_POR_MINUTO`) y una respuesta pide unos 3.600. Cada
+  pedido reserva su turno ([`turnos.js`](./turnos.js)): los primeros cuatro salen
+  enseguida y los demás esperan unos segundos, en orden. Si un pedido tuviera
+  que esperar más de 2 minutos, no se contesta y queda anotado en el log.
 - **Mensajes viejos tras un corte:** no se contestan los de más de 5 minutos
   (`MAX_ANTIGUEDAD_SEG`), pero sí se guardan en la memoria.
 - **Logout o sesión abierta en otro lado:** no reintenta (no tiene sentido);

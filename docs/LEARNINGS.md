@@ -446,3 +446,18 @@ Solución: corre cada hora, mira 30 días para atrás y hace hasta 6 bloques por
 vez; el bridge entrega solo las partes que faltan de cada día. Si no hay nada
 pendiente, la corrida no llama a Groq.
 
+**Diez pedidos en un minuto agotan los dos modelos**
+Síntoma: en una ráfaga del 17/12, CaDI contestó dos veces "Mis circuitos no
+lograron completar el procesamiento".
+Causa: Groq acepta 8.000 tokens por minuto en cada modelo y una respuesta pide
+unos 3.600. Con 8 o 9 pedidos en un minuto se llenaron el principal y el de
+respaldo, y el reintento de n8n, 1 segundo después, también chocó. A esos dos
+pedidos les faltaban 7 y 2 segundos.
+Solución (`turnos.js`, con pruebas): el bridge lleva la cuenta de los dos
+modelos y cada pedido espera lo justo antes de pasar a n8n.
+Calibrarlo con datos cambió el resultado. Suponiendo que Groq descuenta el
+pedido entero, 23 de 95 mensajes reales habrían esperado unos 45 segundos.
+Descontando el 80 % (no cobra la parte del prompt que se repite), la
+simulación da exactamente las dos fallas que hubo; con esa cuenta esperan 7 de
+95, unos 15 segundos, y no falla ninguno.
+
