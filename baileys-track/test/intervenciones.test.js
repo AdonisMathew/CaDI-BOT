@@ -128,8 +128,8 @@ test('reconoce las distintas formas de decir la hora', () => {
   const hay = (t) => parrafosDeNota({ texto: `Sábado 19\n${t}` }, FINDE).length;
   for (const t of ['De 19 a 23, feria de diseño en la Galería Roja', 'Un concierto previsto para las 20 en el Taller Azul', 'La banda toca desde la medianoche en el Bar Luna', 'Feria Gourmet | Tucumán | 20:00 h | Plaza Norte']) assert.equal(hay(t), 1, t);
   for (const t of ['Un taller para chicos de 5 a 10 años en la plaza', 'La feria reúne a más de 60 emprendimientos de la zona']) assert.equal(hay(t), 0, t);
-  const p = [{ n: 1, dias: ['2026-12-19'], texto: 'La banda toca desde la medianoche en el Bar Luna' }, { n: 2, dias: ['2026-12-20'], texto: 'De 19 a 23, feria en la Galería Roja' }];
-  const m = mensajeAgenda(JSON.stringify({ planes: [{ n: 1, dia: 'sábado', nombre: 'La banda', hora: 'medianoche', lugar: 'Bar Luna' }, { n: 2, dia: 'domingo', nombre: 'Feria', hora: '19 a 23', lugar: 'Galería Roja' }] }), p, { hoyISO: '2026-12-18', hora: 12 });
+  const p = [{ dias: ['2026-12-19'], texto: 'La banda toca desde la medianoche en el Bar Luna' }, { dias: ['2026-12-20'], texto: 'De 19 a 23, feria en la Galería Roja' }];
+  const m = mensajeAgenda(JSON.stringify({ planes: [{ dia: 'sábado', nombre: 'La banda', hora: 'medianoche', lugar: 'Bar Luna' }, { dia: 'domingo', nombre: 'Feria', hora: '19 a 23', lugar: 'Galería Roja' }] }), p, { hoyISO: '2026-12-18', hora: 12 });
   assert.match(m, /La banda, medianoche, Bar Luna/);
   assert.match(m, /Feria, 19 a 23 h, Galería Roja/);
 });
@@ -143,11 +143,10 @@ test('no usa notas de otra semana', () => {
 });
 
 const parrafos = juntarParrafos([NOTA], FINDE);
-const n = (algo) => parrafos.find((p) => p.texto.includes(algo)).n;
 const BUENOS = [
-  { n: n('Humor'), dia: 'domingo', nombre: 'Humor en Pijama', hora: '20.30', lugar: 'Teatro Sur' },
-  { n: n('Cometas'), dia: 'viernes', nombre: 'Los Cometas en vivo', hora: '22', lugar: 'Bar Luna' },
-  { n: n('Diseño'), dia: 'Sábado', nombre: 'Feria de Diseño', hora: '17 a 23 h', lugar: 'Plaza Norte' },
+  { dia: 'domingo', nombre: 'Humor en Pijama', hora: '20.30', lugar: 'Teatro Sur' },
+  { dia: 'viernes', nombre: 'Los Cometas en vivo', hora: '22', lugar: 'Bar Luna' },
+  { dia: 'Sábado', nombre: 'Feria de Diseño', hora: '17 a 23 h', lugar: 'Plaza Norte' },
 ];
 const resp = (planes, entrada = 'Esta directora les organizó la vida social.') => '```json\n' + JSON.stringify({ entrada, planes }) + '\n```';
 const AHORA = { hoyISO: '2026-12-18', hora: 12 };
@@ -171,13 +170,19 @@ https://diario.example/1`
   );
 });
 
-test('descarta lo que no está en el párrafo citado', () => {
+test('no depende de que el modelo numere bien', () => {
+  // En el primer ensayo real numeró sus planes 1, 2, 3... en vez de citar el párrafo
+  assert.equal(planesVerificados(resp(BUENOS.map((p, i) => ({ n: i + 1, ...p }))), parrafos, AHORA).planes.length, 3);
+});
+
+test('descarta lo que no está todo en un mismo párrafo', () => {
   const malos = [
     { ...BUENOS[0], hora: '21' }, // otra hora
     { ...BUENOS[0], dia: 'sábado' }, // otro día
     { ...BUENOS[0], lugar: 'Estadio Monumental' }, // otro lugar
     { ...BUENOS[0], nombre: 'Recital de una banda famosa' }, // otro evento
-    { ...BUENOS[0], n: 99 },
+    { ...BUENOS[0], lugar: 'Bar Luna' }, // el lugar de otro plan
+    { ...BUENOS[0], nombre: 'DJ Z' }, // sin palabras para comparar
     null,
   ];
   assert.deepEqual(planesVerificados(resp(malos), parrafos, AHORA).planes, []);
@@ -187,11 +192,11 @@ test('descarta lo que no está en el párrafo citado', () => {
 
 test('no recomienda lo que ya empezó ni deja pasar una entrada con datos', () => {
   assert.equal(planesVerificados(resp(BUENOS), parrafos, { hoyISO: '2026-12-18', hora: 22 }).planes.length, 2);
-  assert.equal(planesVerificados(resp(BUENOS, 'Hay 40 planes imperdibles'), parrafos, AHORA).entrada, null);
+  for (const e of ['Hay 40 planes imperdibles', '¡Ey, gente! Se vienen momentos top']) assert.equal(planesVerificados(resp(BUENOS, e), parrafos, AHORA).entrada, null);
 });
 
 test('el pedido al modelo lleva los párrafos y respeta el máximo', () => {
-  assert.match(promptAgenda(parrafos), /\[1\] \(Viernes 18\) A las 22, la banda Los Cometas/);
+  assert.match(promptAgenda(parrafos), /- \(Viernes 18\) A las 22, la banda Los Cometas/);
   assert.equal(juntarParrafos([NOTA], FINDE, { maxCaracteres: 100 }).length, 1);
 });
 

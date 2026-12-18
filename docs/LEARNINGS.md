@@ -479,8 +479,10 @@ Problema: para mandar planes del finde, el modelo tiene que leer notas de los
 diarios. Si además escribe los datos, tarde o temprano inventa una hora o un
 lugar, y alguien va.
 Solución (`agenda.js`, con pruebas): el modelo elige y acorta, pero no es la
-fuente. Cada plan cita el número del párrafo y el bridge comprueba que el día, la
-hora, el nombre y el lugar estén ahí; si no, lo descarta.
+fuente. El bridge busca el párrafo que respalda cada plan: el día, la hora, el
+nombre y el lugar tienen que estar todos ahí; si no, lo descarta. Al principio el
+modelo citaba el número del párrafo, pero en el primer ensayo numeró sus propios
+planes (1, 2, 3...) y se descartaron todos, aunque eran correctos.
 Las notas viejas se filtran por el calendario: una agenda navideña del año pasado
 habla del "viernes 19 de diciembre", y en 2026 el 19 es sábado.
 Mirar notas reales antes de programar cambió el diseño: las de septiembre venían

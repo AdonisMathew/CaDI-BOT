@@ -245,8 +245,8 @@ Como mucho una por día en cada grupo, y nunca de noche. Para activarlas:
 5. Cuando te guste, borrá el valor de `INTERVENCIONES_ENSAYO` y reiniciá.
 
 Cómo evita inventar planes ([`agenda.js`](./agenda.js)): el modelo elige y
-acorta, pero cada plan cita un párrafo de la nota, y el bridge comprueba que el
-día, la hora, el nombre y el lugar estén en ese párrafo. Lo que no coincide se
+acorta, y el bridge busca en las notas el párrafo que respalda cada plan: el día,
+la hora, el nombre y el lugar tienen que estar todos ahí. Lo que no coincide se
 descarta, y con menos de 2 planes no manda nada. Las notas de otra semana se
 descartan por la fecha ("viernes 19" tiene que ser viernes de verdad). El bridge
 lee directo las secciones de los diarios (`SECCIONES`), sin clave ni créditos.
