@@ -133,7 +133,17 @@ export function parrafosDeNota({ texto, publicada = null }, ventana, { maximo = 
   return confirmada ? salida : [];
 }
 
-const lugarDelGrupo = (texto) => LUGARES.find(([, re]) => re.test(normalizar(texto)))?.[0] ?? null;
+// Marca los párrafos que nombran un lugar del grupo y les deja solo la parte que habla de
+// él: con la oración entera, el modelo le ponía a un bar la banda del de al lado. Si el
+// lugar está junto a otro, lo demás sigue como un párrafo aparte.
+function separarLugares(p) {
+  const [favorito, re] = LUGARES.find(([, r]) => r.test(normalizar(p.texto))) || [];
+  if (!favorito) return [{ ...p, favorito: null }];
+  const tramo = tramoDelLugar(p.texto, re);
+  if (!tramo || !CON_HORA.test(normalizar(tramo))) return [{ ...p, favorito }];
+  const resto = p.texto.replace(tramo, '').replace(/,?\s+mientras que\s*(?=[.;]|$)/, '').trim();
+  return [{ ...p, texto: tramo, favorito }, ...(resto.length >= 20 && CON_HORA.test(normalizar(resto)) ? [{ ...p, texto: resto, favorito: null }] : [])];
+}
 
 /**
  * Junta los párrafos de todas las notas, sin pasarse del máximo. Va uno de cada día por
@@ -141,7 +151,7 @@ const lugarDelGrupo = (texto) => LUGARES.find(([, re]) => re.test(normalizar(tex
  * grupo, después una feria y una obra de teatro, y después uno de cada nota.
  */
 export function juntarParrafos(notas, ventana, { maxCaracteres = 7000 } = {}) {
-  const porNota = notas.map((nota) => parrafosDeNota(nota, ventana).map((p) => ({ ...p, url: nota.url, favorito: lugarDelGrupo(p.texto) })));
+  const porNota = notas.map((nota) => parrafosDeNota(nota, ventana).flatMap((p) => separarLugares({ ...p, url: nota.url })));
   const intercalados = [];
   for (let i = 0; porNota.some((l) => l[i]); i++) intercalados.push(...porNota.map((l) => l[i]).filter(Boolean));
 
@@ -166,7 +176,7 @@ export function juntarParrafos(notas, ventana, { maxCaracteres = 7000 } = {}) {
 export function parrafosDeLugares(notas, dia) {
   const recientes = notas.filter((n) => !n.publicada || n.publicada.slice(0, 10) >= diaDe(dia.iso, -1).iso);
   return recientes
-    .flatMap((nota) => parrafosDeNota(nota, [dia], { maximo: 1600 }).map((p) => ({ ...p, url: nota.url, favorito: lugarDelGrupo(p.texto) })))
+    .flatMap((nota) => parrafosDeNota(nota, [dia], { maximo: 1600 }).flatMap((p) => separarLugares({ ...p, url: nota.url })))
     .filter((p) => p.favorito)
     .slice(0, 4);
 }
@@ -221,12 +231,12 @@ function tramoDelLugar(texto, re) {
   const tramos = oraciones(texto).flatMap((o) => o.split(/;\s+|,?\s+mientras que\s+/));
   const i = tramos.findIndex((t) => re.test(normalizar(t)));
   if (i < 0) return null;
-  return normalizar(i && tramos[i].length < 60 ? `${tramos[i - 1]} ${tramos[i]}` : tramos[i]); // "Organiza Zap Cine."
+  return i && tramos[i].length < 60 ? `${tramos[i - 1]} ${tramos[i]}` : tramos[i]; // "Organiza Zap Cine."
 }
 
 // ¿El párrafo respalda este plan en ese lugar? La hora puede estar en otra oración ("ambas a las 20")
 function respaldaEnLugar(texto, re, { nombre, cuando, lugar }) {
-  const tramo = tramoDelLugar(texto, re);
+  const tramo = normalizar(tramoDelLugar(texto, re));
   return !!tramo && loDice(tramo, nombre) && loDice(tramo, lugar) && loDice(CON_HORA.test(tramo) ? tramo : normalizar(texto), cuando);
 }
 

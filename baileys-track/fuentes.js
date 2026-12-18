@@ -74,7 +74,7 @@ export function eventosDeTeatro(html) {
   return lineas.flatMap((l, i) => {
     const m = FECHA.exec(l);
     if (!m || !i) return [];
-    const nombre = lineas[i - 1].replace(/\s*[–-]\s*\d{1,2}\/\d{1,2}\/\d{2,4}.*$/, ''); // "… – 18/12/2026 – 21.00hs – TSM"
+    const nombre = titulo(lineas[i - 1].replace(/\s*[–-]\s*\d{1,2}\/\d{1,2}\/\d{2,4}.*$/, '')); // viene en mayúsculas: "… – 18/12/2026 – 21.00hs – TSM"
     return [renglon({ semana: m[1][0].toUpperCase() + m[1].slice(1), dia: m[2], mes: m[3], nombre, hora: m[4], lugar: m[5].replace(/ - TUCUMAN$/i, '').replace(' - ', ', ') })];
   });
 }

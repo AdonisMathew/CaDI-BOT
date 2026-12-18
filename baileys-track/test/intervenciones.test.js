@@ -259,7 +259,7 @@ test('no repite un evento que cuentan dos páginas, y ordena la madrugada al fin
 test('lee los listados de eventos', () => {
   const caja = (dia, semana, nombre, hora) => `<span class="fecha-mes">Dic</span><br><span class="fecha-numero">${dia}</span><br> <span class="fecha-dia">${semana}</span><div class="caja-categoria cat-fiestas">Fiestas</div><a href="x"><h1 itemprop="headline" class="entry-title interna">${nombre}</h1></a><div class="caja-hora">${hora}</div><a href="y"><div class="caja-lugar">La Casona</div></a>`;
   assert.deepEqual(eventosElTucumano(caja(19, 'Sábado', 'Bailunga', '23:59') + caja(20, 'Domingo', 'Sin hora', '')), ['Sábado 19 de diciembre: Bailunga, a las 23:59, en La Casona']);
-  assert.deepEqual(eventosDeTeatro('<h2>GALA – BALLET NORTE – 18/12/2026 – 21.00hs – TSM</h2><p>viernes 18 de diciembre de 2026 21:00 Teatro Norte - Av. Uno 601 - TUCUMAN</p>'), ['Viernes 18 de diciembre: GALA – BALLET NORTE, a las 21:00, en Teatro Norte, Av. Uno 601']);
+  assert.deepEqual(eventosDeTeatro('<h2>GALA – BALLET NORTE – 18/12/2026 – 21.00hs – TSM</h2><p>viernes 18 de diciembre de 2026 21:00 Teatro Norte - Av. Uno 601 - TUCUMAN</p>'), ['Viernes 18 de diciembre: Gala – Ballet Norte, a las 21:00, en Teatro Norte, Av. Uno 601']);
   const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
   assert.deepEqual(eventosElevenflow(ld({ '@type': 'ItemList', itemListElement: [{ item: { '@type': 'MusicEvent', name: 'Luna', startDate: '2026-12-19T21:30:00-03:00', location: { name: 'Bar Azul' } } }, { item: { '@type': 'MusicEvent', name: 'Sin hora', startDate: '2026-12-19' } }] }) + '<script type="application/ld+json">{roto</script>'), ['Sábado 19 de diciembre: Luna, a las 21:30, en Bar Azul']);
   // y lo que sale de ahí se comprueba como cualquier párrafo
@@ -326,6 +326,15 @@ test('el aviso no mezcla lo de un lugar con lo de al lado', () => {
   const plan = (nombre) => planesVerificados(JSON.stringify({ planes: [{ dia: 'viernes', nombre, hora: '', lugar: 'José Cuervo' }] }), viernes, { hoyISO: '2026-12-18', hora: 12 }).planes;
   assert.deepEqual([plan('Izquierda Cero').length, plan('Arde Luna').length], [1, 0]);
   assert.equal(plan('Izquierda Cero')[0].gratis, false); // gratis es lo de Ana
+});
+
+test('del párrafo que junta dos bares, el modelo ve cada parte por separado', () => {
+  const p = juntarParrafos([{ publicada: '2026-12-18T00:00:00-03:00', texto: DOS_BARES }], FINDE);
+  assert.deepEqual(p.map((x) => x.favorito), ['José Cuervo', null]);
+  assert.match(p[0].texto, /^después de la medianoche se presentará Izquierda Cero .* José Cuervo/);
+  assert.match(p[1].texto, /Arde Luna hará su tributo en Mirador \(Calle Uno\) desde las 22\.30$/);
+  // Si la hora está en otra oración, queda el párrafo entero
+  assert.match(parrafosDeLugares([{ publicada: '2026-12-15T00:00:00-03:00', texto: DOS_PELIS }], MARTES)[0].texto, /ambas desde las 20.*Ternura/);
 });
 
 test('sin nada en los lugares del grupo, o con una nota vieja, no hay aviso', () => {
