@@ -56,7 +56,8 @@ import { aFormatoWhatsApp, sinDatosInternos } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
 import { crearTurnos } from './turnos.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
-import { buscarNotas, juntarParrafos, mensajeAgenda, promptAgenda } from './agenda.js';
+import { juntarParrafos, mensajeAgenda, promptAgenda } from './agenda.js';
+import { buscarCine, buscarNotas } from './fuentes.js';
 import { buscarIntegrante, mensajeCumple, paraEnsayar, promptCumple, queToca } from './intervenciones.js';
 
 // =====================================================================
@@ -1430,12 +1431,15 @@ async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado 
   const intentos = intentosDeAgenda.get(cuenta) || 0;
   if (!ensayo && intentos >= MAX_INTENTOS_AGENDA) return null; // este finde no hay notas que sirvan
   intentosDeAgenda.set(cuenta, intentos + 1);
-  const notas = await buscarNotas();
+  const [notas, cine] = await Promise.all([
+    buscarNotas(),
+    buscarCine({ hoyISO }).catch((err) => logger.warn({ motivo: err.message }, 'Agenda sin cartelera de cine')),
+  ]);
   const parrafos = juntarParrafos(notas, toca.ventana);
-  logger.info({ notas: notas.length, parrafos: parrafos.length }, '🗞️ Agenda del finde: notas leídas');
+  logger.info({ notas: notas.length, parrafos: parrafos.length, cine: !!cine }, '🗞️ Agenda del finde: notas leídas');
   if (parrafos.length < 2) return null;
-  porMandar.set(id, { ...base, parrafos });
-  return { id, tipo: toca.tipo, prompt: promptAgenda(parrafos) };
+  porMandar.set(id, { ...base, parrafos, cine });
+  return { id, tipo: toca.tipo, prompt: promptAgenda(parrafos, { hoyISO, hora }) };
 }
 
 // Qué tiene para decir CaDI ahora: 0 o 1 pedido. ?forzar=agenda|cumple prueba sin mirar la
@@ -1482,7 +1486,7 @@ app.post('/intervenciones/enviar', requiereWhatsApp, async (req, res) => {
       const { integrantes } = await datosDelGrupo(p.chat);
       texto = mensajeCumple(respuesta, p, (nombre) => buscarIntegrante(nombre, integrantes));
     } else {
-      texto = mensajeAgenda(respuesta, p.parrafos, { hoyISO: p.hoyISO, hora: p.hora });
+      texto = mensajeAgenda(respuesta, p.parrafos, { hoyISO: p.hoyISO, hora: p.hora, cine: p.cine });
       if (!texto) return noHecho(res, 'quedaron menos de 2 planes comprobados en las notas; se prueba de nuevo en la próxima corrida.');
     }
     const destino = p.ensayo ? INTERVENCIONES_ENSAYO : p.chat;

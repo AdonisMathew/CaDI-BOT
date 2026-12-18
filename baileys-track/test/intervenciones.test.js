@@ -3,7 +3,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hablaDeLaDescripcion, leerCumples } from '../descripcion.js';
-import { buscarNotas, enlacesDeSalidas, juntarParrafos, mensajeAgenda, notaDeHtml, parrafosDeNota, planesVerificados, promptAgenda, ventanaDelFinde } from '../agenda.js';
+import zlib from 'node:zlib';
+import { juntarParrafos, mensajeAgenda, parrafosDeNota, planesVerificados, promptAgenda, ventanaDelFinde } from '../agenda.js';
+import { buscarCine, buscarNotas, CINE, enlacesDeSalidas, eventosDeTeatro, eventosElevenflow, eventosElTucumano, notaDeHtml, peliculasDelPDF, proximosEstrenos } from '../fuentes.js';
 import { buscarIntegrante, mensajeCumple, paraEnsayar, queToca } from '../intervenciones.js';
 
 const cortos = (d) => leerCumples(d).map((c) => `${c.nombre} ${c.dia}/${c.mes}`);
@@ -62,11 +64,11 @@ test('el 29 de febrero se festeja el 28 si el año no es bisiesto', () => {
   assert.equal(toca('2028-02-29', 12).nombres[0], 'Beto');
 });
 
-test('la agenda sale una vez por finde, del jueves a la tarde al sábado a la siesta', () => {
+test('la agenda sale una vez por finde, del viernes a la mañana al sábado a la siesta', () => {
   const sin = (hoyISO, hora, hechas) => queToca({ hoyISO, hora, hechas })?.tipo ?? null;
   assert.equal(sin('2026-12-09', 18), null); // miércoles
   assert.equal(sin('2026-12-10', 16), null);
-  assert.equal(sin('2026-12-10', 17), 'agenda'); // jueves
+  assert.equal(sin('2026-12-10', 17), null); // jueves: todavía no se sabe qué toca en los bares
   assert.equal(sin('2026-12-11', 23), null);
   assert.equal(sin('2026-12-12', 14), 'agenda'); // sábado
   assert.equal(sin('2026-12-12', 15), null);
@@ -218,7 +220,76 @@ test('si un diario no anda, usa el otro; si no anda ninguno, avisa', async () =>
     'https://uno.example/nota/5/x/que-hacer-finde.html': '"datePublished": "2026-12-17"<p>Hola</p>',
   };
   const pedir = async (url) => (web[url] ? { ok: true, text: async () => web[url] } : { ok: false, status: 500 });
-  const notas = await buscarNotas({ pedir, secciones: ['https://uno.example/', 'https://dos.example/'] });
+  const notas = await buscarNotas({ pedir, listados: [], secciones: [{ url: 'https://uno.example/' }, { url: 'https://dos.example/' }] });
   assert.deepEqual(notas.map((x) => [x.url, x.publicada]), [['https://uno.example/nota/5/x/que-hacer-finde.html', '2026-12-17']]);
-  await assert.rejects(buscarNotas({ pedir, secciones: ['https://dos.example/'] }), /ningún diario.*500/);
+  await assert.rejects(buscarNotas({ pedir, listados: [], secciones: [{ url: 'https://dos.example/' }] }), /ninguna página/);
+});
+
+test('en una nota del día, "hoy", "mañana" o no decir nada cuentan desde la fecha de la nota', () => {
+  const dias = (texto, publicada = '2026-12-18T00:00:00-03:00') => parrafosDeNota({ texto, publicada }, FINDE).map((p) => p.dias.join());
+  assert.deepEqual(dias('La banda Luna toca hoy a las 22 en el Bar Azul'), ['2026-12-18']);
+  assert.deepEqual(dias('La banda Luna toca mañana a las 22 en el Bar Azul'), ['2026-12-19']);
+  assert.deepEqual(dias('La feria abre a la mañana, desde las 10, en la Plaza Norte'), ['2026-12-18']);
+  assert.deepEqual(dias('La banda Luna actuará a las 22 en el Bar Azul'), ['2026-12-18']);
+  assert.deepEqual(dias('El domingo habrá trekking a las 9: una mañana de aire libre para arrancar hoy mismo'), ['2026-12-20']);
+  // Nombra otro día: lo que no aclara la fecha no se puede saber
+  assert.deepEqual(dias('El sábado a las 21 toca Luna en el Bar Azul\nLas entradas se venden desde las 18 en la puerta'), ['2026-12-19']);
+  assert.deepEqual(dias('La banda Luna toca hoy a las 22 en el Bar Azul', '2026-12-15T00:00:00-03:00'), []);
+  // Salió el jueves a las 22 de acá, que en UTC ya es viernes
+  assert.deepEqual(dias('La banda Luna toca hoy a las 22 en el Bar Azul', '2026-12-17T22:00:00-03:00'), []);
+});
+
+const LARGO = `Entre los músicos, Ana Pérez hará un show desde las 21.30 en el Bar Norte (Calle Uno 380). ${'Otra banda repasará clásicos a las 22 en el Bar Sur de la calle Dos. '.repeat(7)}Después de la medianoche tocará Izquierda Cero en José Cuervo (Calle Tres 352).`;
+
+test('un párrafo largo se parte en oraciones y los lugares del grupo van primero', () => {
+  const p = juntarParrafos([{ url: 'https://diario.example/1', publicada: '2026-12-18T00:00:00-03:00', texto: LARGO }], FINDE);
+  assert.ok(p.length >= 2 && p.every((x) => x.texto.length <= 480));
+  assert.equal(p[0].favorito, 'José Cuervo');
+  assert.match(p[0].texto, /Izquierda Cero en José Cuervo \(Calle Tres 352\)/);
+  assert.match(promptAgenda(p), /\(Viernes 18\) ★ José Cuervo: /);
+  // Una persona que se llama Boris no es el bar
+  assert.equal(juntarParrafos([{ texto: 'Viernes 18: charla de Boris Gómez a las 19 en la Biblioteca' }], FINDE)[0].favorito, null);
+});
+
+test('no repite un evento que cuentan dos páginas, y ordena la madrugada al final', () => {
+  const parrafos = juntarParrafos([{ texto: 'Sábado 19 de diciembre: Banda Luna, a las 22:00, en Bar Azul\nSábado 19 de diciembre: Gran noche con Luna en vivo, a las 22:00, en el Bar Azul\nSábado 19 de diciembre: Fiesta Roja, a las 01:30, en Galpón Verde' }], FINDE);
+  const { planes } = planesVerificados(JSON.stringify({ planes: [{ dia: 'sábado', nombre: 'Fiesta Roja', hora: '01:30', lugar: 'Galpón Verde' }, { dia: 'sábado', nombre: 'Banda Luna', hora: '22:00', lugar: 'Bar Azul' }, { dia: 'sábado', nombre: 'Gran noche con Luna', hora: '22', lugar: 'el Bar Azul' }] }), parrafos, { hoyISO: '2026-12-18', hora: 12 });
+  assert.deepEqual(planes.map((p) => [p.nombre, p.cuando]), [['Banda Luna', '22'], ['Fiesta Roja', '01:30']]);
+});
+
+test('lee los listados de eventos', () => {
+  const caja = (dia, semana, nombre, hora) => `<span class="fecha-mes">Dic</span><br><span class="fecha-numero">${dia}</span><br> <span class="fecha-dia">${semana}</span><div class="caja-categoria cat-fiestas">Fiestas</div><a href="x"><h1 itemprop="headline" class="entry-title interna">${nombre}</h1></a><div class="caja-hora">${hora}</div><a href="y"><div class="caja-lugar">La Casona</div></a>`;
+  assert.deepEqual(eventosElTucumano(caja(19, 'Sábado', 'Bailunga', '23:59') + caja(20, 'Domingo', 'Sin hora', '')), ['Sábado 19 de diciembre: Bailunga, a las 23:59, en La Casona']);
+  assert.deepEqual(eventosDeTeatro('<h2>GALA – BALLET NORTE – 18/12/2026 – 21.00hs – TSM</h2><p>viernes 18 de diciembre de 2026 21:00 Teatro Norte - Av. Uno 601 - TUCUMAN</p>'), ['Viernes 18 de diciembre: GALA – BALLET NORTE, a las 21:00, en Teatro Norte, Av. Uno 601']);
+  const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
+  assert.deepEqual(eventosElevenflow(ld({ '@type': 'ItemList', itemListElement: [{ item: { '@type': 'MusicEvent', name: 'Luna', startDate: '2026-12-19T21:30:00-03:00', location: { name: 'Bar Azul' } } }, { item: { '@type': 'MusicEvent', name: 'Sin hora', startDate: '2026-12-19' } }] }) + '<script type="application/ld+json">{roto</script>'), ['Sábado 19 de diciembre: Luna, a las 21:30, en Bar Azul']);
+  // y lo que sale de ahí se comprueba como cualquier párrafo
+  assert.deepEqual(parrafosDeNota({ texto: 'Sábado 19 de diciembre: Bailunga, a las 23:59, en La Casona\nViernes 25 de diciembre: Otra, a las 22:00, en La Casona' }, FINDE).map((p) => p.dias.join()), ['2026-12-19']);
+});
+
+const pdfDe = (...textos) => Buffer.concat([Buffer.from('%PDF-1.3\n1 0 obj <</Filter /FlateDecode>>\nstream\n'), zlib.deflateSync(Buffer.from(textos.map((t) => `BT (${t}) Tj ET`).join('\n'), 'latin1')), Buffer.from('\nendstream\nendobj')]);
+const CARTELERA = pdfDe('CARTELERA VALIDA DESDE 17/12/2026 AL 23/12/2026', 'EL VIAJE: PARTE TRES - 2D CAST', 'EL VIAJE: PARTE TRES - 2D SUB', 'LA CASA DEL LAGO - 3D CAST', '19:10');
+
+test('arma el cine con la cartelera, y marca como estreno solo lo que confirma una nota de la semana', async () => {
+  assert.deepEqual(peliculasDelPDF(CARTELERA), { desde: '2026-12-17', hasta: '2026-12-23', peliculas: ['El Viaje: Parte Tres', 'La Casa del Lago'] });
+  assert.equal(peliculasDelPDF(Buffer.from('<html>error</html>')), null);
+  const PROXIMOS = '<p>Desde: Jueves 24 de Diciembre de 2026</p><h3>PERROS EN EL ESPACIO</h3><p>Desde: Jueves 31 de Diciembre de 2026</p><h3>OTRA</h3>';
+  assert.equal(proximosEstrenos(PROXIMOS)[0].nombre, 'Perros en el Espacio');
+  const nota = (dia) => `<meta property="article:published_time" content="2026-12-${dia}T00:00:00-03:00"/><p>Llega a los cines "El viaje: parte tres", el cierre de la saga</p><p>La directora de La casa del lago opinó</p>`;
+  const web = (dia) => async (url) => new Response(url === CINE.cartelera ? CARTELERA : url === CINE.proximos ? PROXIMOS : url === CINE.notas ? '<a href="/nota/5/espectaculos/estrenos.html">x</a>' : nota(dia));
+  const cine = await buscarCine({ hoyISO: '2026-12-18', pedir: web('17') });
+  assert.deepEqual([cine.estrenos, cine.enCartel, cine.proximos], [['El Viaje: Parte Tres'], ['La Casa del Lago'], [{ iso: '2026-12-24', nombre: 'Perros en el Espacio' }]]);
+  assert.deepEqual((await buscarCine({ hoyISO: '2026-12-18', pedir: web('03') })).estrenos, []); // nota vieja
+  assert.equal(await buscarCine({ hoyISO: '2026-12-29', pedir: web('17') }), null); // cartelera vencida
+  const m = mensajeAgenda(resp(BUENOS), parrafos, { ...AHORA, cine });
+  assert.match(m, /\*En el cine\*\n• Estreno: El Viaje: Parte Tres\n• También en cartel: La Casa del Lago\n• El jueves 24 se estrena Perros en el Espacio\n/);
+  assert.doesNotMatch(mensajeAgenda(resp(BUENOS), parrafos, AHORA), /cine\*/);
+});
+
+test('reparte los párrafos entre los días y deja afuera la televisión', () => {
+  const viernes = Array.from({ length: 30 }, (_, i) => `Viernes 18: la banda número ${i} toca a las 22 en el Bar Azul de la calle Uno`);
+  const p = juntarParrafos([{ texto: [...viernes, 'Domingo 20: feria de diseño a las 18 en la Plaza Norte', 'Sábado 19: el programa se emitirá por El Trece a las 22.30'].join('\n') }], FINDE, { maxCaracteres: 600 });
+  assert.equal(p[1].dias[0], '2026-12-20');
+  assert.ok(p.every((x) => !/El Trece/.test(x.texto)));
+  assert.match(promptAgenda(p, { hoyISO: '2026-12-18', hora: 20 }), /Ahora es viernes 18 a las 20: no pongas nada que ya haya empezado/);
 });

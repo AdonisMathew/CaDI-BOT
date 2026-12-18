@@ -491,3 +491,11 @@ La primera versión buscaba con Tavily. Con la clave puesta y el reinicio hecho,
 trajo la nota correcta de La Gaceta pero vacía, y de Contexto, noticias sin
 relación. Leer directo la sección "Guía para salir" encontró 11 planes del finde
 en un segundo, sin clave.
+
+**Que la agenda nombre los bares a los que va el grupo**
+Problema: los bares casi no figuran en las notas del finde ni tienen página propia.
+Solución: La Gaceta publica a las 00:00 notas cortas con lo de esa noche, y ahí
+aparecen. Como dicen "hoy", o no dicen el día, se toma la fecha de la nota, salvo
+que nombre otro día. Por eso la agenda pasó del jueves al viernes.
+Al sumar fuentes, los 20 eventos del viernes tapaban los del domingo: ahora entra
+uno de cada día por vuelta.

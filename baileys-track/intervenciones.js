@@ -2,8 +2,9 @@
 //
 //   - cumple: saluda a quien cumple años, según la descripción del grupo. De 10 a 22.
 //     Si la compu estuvo apagada ese día, saluda tarde: al día siguiente hasta las 14.
-//   - agenda: una vez por semana manda planes para el finde. Desde el jueves a las 17
-//     hasta el sábado a las 15, cuando la compu esté prendida.
+//   - agenda: una vez por semana manda planes para el finde. Desde el viernes a las 10
+//     hasta el sábado a las 15, cuando la compu esté prendida. El jueves no: los bares
+//     de cada noche recién salen en el diario de ese día.
 //
 // Como mucho una por día en cada grupo, nunca de noche. n8n pregunta cada hora (workflow
 // "CaDI - Intervenciones") y acá se decide si toca algo.
@@ -21,7 +22,7 @@ export function cumplenEl(cumples, iso) {
 }
 
 const CUMPLE = { desde: 10, hasta: 22, tardeHasta: 14 };
-const enVentanaDeAgenda = (semana, hora) => (semana === 4 && hora >= 17 && hora < 22) || (semana === 5 && hora >= 10 && hora < 22) || (semana === 6 && hora >= 10 && hora < 15);
+const enVentanaDeAgenda = (semana, hora) => (semana === 5 && hora >= 10 && hora < 22) || (semana === 6 && hora >= 10 && hora < 15);
 
 /**
  * Qué toca ahora en un grupo: { tipo, clave, ... } o null.

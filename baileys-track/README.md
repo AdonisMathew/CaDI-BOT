@@ -227,9 +227,10 @@ lo podés correr en el momento, sin esperar a la hora siguiente.
 - **Cumpleaños:** los lee de la descripción del grupo y saluda ese día, entre
   las 10 y las 22. Si la compu estuvo apagada, saluda tarde, hasta las 14 del
   día siguiente.
-- **Agenda del finde:** una vez por semana, entre el jueves a las 17 y el
-  sábado a las 15, manda de 2 a 6 planes sacados de las notas de La Gaceta y
-  Contexto Tucumán, con el enlace.
+- **Agenda del finde:** una vez por semana, entre el viernes a las 10 y el
+  sábado a las 15, manda de 2 a 7 planes con su enlace y los estrenos de cine.
+  No sale el jueves porque los bares de cada noche recién aparecen en el diario
+  de ese día.
 
 Como mucho una por día en cada grupo, y nunca de noche. Para activarlas:
 
@@ -248,8 +249,21 @@ Cómo evita inventar planes ([`agenda.js`](./agenda.js)): el modelo elige y
 acorta, y el bridge busca en las notas el párrafo que respalda cada plan: el día,
 la hora, el nombre y el lugar tienen que estar todos ahí. Lo que no coincide se
 descarta, y con menos de 2 planes no manda nada. Las notas de otra semana se
-descartan por la fecha ("viernes 19" tiene que ser viernes de verdad). El bridge
-lee directo las secciones de los diarios (`SECCIONES`), sin clave ni créditos.
+descartan por la fecha ("viernes 19" tiene que ser viernes de verdad). 
+
+De dónde saca los datos ([`fuentes.js`](./fuentes.js)), sin clave ni créditos:
+
+| Qué | De dónde |
+| --- | --- |
+| Bares, ferias, paseos y recitales | La Gaceta y Contexto Tucumán |
+| Fiestas, museos y teatro | Agenda de El Tucumano |
+| Teatros San Martín y Caviglia | Boletería del Ente Cultural |
+| Recitales | Elevenflow |
+| Cine | Cartelera de Cinemacenter Tucumán; es "estreno" si lo confirma una nota de esa semana |
+
+Los lugares del grupo (`LUGARES`, en `agenda.js`) van primero: si una página los
+nombra, el modelo tiene que incluirlos. Lo que un lugar publica solo en Instagram
+no se puede leer.
 
 En la descripción, los cumpleaños van debajo de un título que diga "cumple", uno
 por renglón: `Vale 3/3`, `3 de marzo - Vale` o agrupados por mes.
