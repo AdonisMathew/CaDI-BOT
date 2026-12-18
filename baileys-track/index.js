@@ -1420,9 +1420,9 @@ async function datosDelGrupo(chat) {
 }
 
 // Arma el pedido para el modelo, o null si no hay nada que valga la pena mandar
-async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo }) {
-  const id = `${toca.tipo}-${Date.now()}`;
-  const base = { id, chat, ensayo, tipo: toca.tipo, clave: toca.clave, hoyISO, hora };
+async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado }) {
+  const id = `${toca.tipo}-${randomBytes(6).toString('hex')}`;
+  const base = { id, chat, ensayo, forzado, tipo: toca.tipo, clave: toca.clave, hoyISO, hora };
   if (toca.tipo === 'cumple') {
     porMandar.set(id, { ...base, nombres: toca.nombres, tarde: toca.tarde });
     return { id, tipo: toca.tipo, prompt: promptCumple(toca) };
@@ -1456,7 +1456,7 @@ app.get('/intervenciones/pendientes', requiereWhatsApp, async (req, res) => {
       const hechas = memoria.intervenciones(chat).filter((h) => h.tipo.startsWith('ensayo-') === ensayo).map((h) => ({ ...h, tipo: h.tipo.slice(prefijo.length) }));
       const toca = forzar ? paraEnsayar(forzar, { hoyISO, cumples }) : queToca({ hoyISO, hora, cumples, hechas, conAgenda: !!TAVILY_API_KEY });
       if (toca?.tipo === 'agenda' && !TAVILY_API_KEY) return noHecho(res, 'falta TAVILY_API_KEY en el .env.', { pendientes });
-      const pedido = toca && (await prepararIntervencion(chat, toca, { hoyISO, hora, ensayo }));
+      const pedido = toca && (await prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado: !!forzar }));
       if (pedido) {
         pendientes.push(pedido);
         break; // de a una: la próxima, en la corrida siguiente
@@ -1475,6 +1475,9 @@ app.post('/intervenciones/enviar', requiereWhatsApp, async (req, res) => {
     const p = porMandar.get(String(req.body.id));
     if (!p) return noHecho(res, 'ese pedido no existe o ya se mandó.');
     porMandar.delete(p.id);
+    // Si n8n tiene el workflow dos veces, las dos copias piden lo mismo: sale una sola
+    const tipoAnotado = `${p.ensayo ? 'ensayo-' : ''}${p.tipo}`;
+    if (!p.forzado && memoria.intervenciones(p.chat).some((h) => h.tipo === tipoAnotado && h.clave === p.clave)) return noHecho(res, 'eso ya se mandó.');
     const respuesta = sinDatosInternos(req.body.texto);
     let texto;
     if (p.tipo === 'cumple') {
@@ -1487,7 +1490,7 @@ app.post('/intervenciones/enviar', requiereWhatsApp, async (req, res) => {
     const destino = p.ensayo ? INTERVENCIONES_ENSAYO : p.chat;
     const mentions = [...new Set([...texto.matchAll(/@(\d{6,})/g)].map((m) => knownJids.get(m[1]) || `${m[1]}@s.whatsapp.net`))];
     // Se anota antes de mandar: si WhatsApp tarda en confirmar, mejor perder uno que repetirlo
-    memoria.registrarIntervencion(p.chat, `${p.ensayo ? 'ensayo-' : ''}${p.tipo}`, p.clave);
+    memoria.registrarIntervencion(p.chat, tipoAnotado, p.clave);
     const result = await conTimeout(sock.sendMessage(destino, mentions.length ? { text: texto, mentions } : { text: texto }), 30000, 'sendMessage (intervención)');
     recordarEnviado(result);
     guardarDeCaDI(destino, result, texto);
