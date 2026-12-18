@@ -192,17 +192,19 @@ export function promptAgenda(parrafos, { hoyISO, hora } = {}) {
   return `Abajo hay párrafos de diarios de Tucumán con cosas para hacer este fin de semana. Elegí entre 5 y 8 planes para un grupo de amigos jóvenes de San Miguel de Tucumán: música, bares, teatro, ferias, comida, paseos, fiestas. Variá los días y el tipo de plan. Evitá lo escolar, lo religioso, los trámites, las clases y la televisión. Los estrenos de cine van aparte: no los pongas.
 
 Reglas:
-- Los párrafos con ★ son de lugares a los que el grupo va siempre: poné sí o sí el plan de ese lugar.
+- Los párrafos con ★ son de lugares a los que el grupo va siempre: poné sí o sí lo que hay ahí.
+- Poné al menos dos planes de cada día que tenga párrafos, también del domingo.
 - Si hay una obra de teatro y una feria, poné al menos una de cada una. No repitas el mismo evento aunque esté en dos párrafos.${ahora}
 - Cada plan sale de un solo párrafo. Copiá nombre, hora y lugar como están ahí; no agregues ni completes nada. Si no dice el lugar o la hora, dejalo vacío.
-- "nombre": corto, máximo 8 palabras, sin escribir todo en mayúsculas. "dia": viernes, sábado o domingo, uno de los que figuran en el párrafo.
+- "nombre": qué hay para ver o hacer (la banda, la obra, la feria), máximo 8 palabras y sin escribir todo en mayúsculas. Nunca el nombre del lugar: si el párrafo dice "Ana Ruiz hará un tributo a Queen en el Bar Azul", el nombre es "Ana Ruiz, tributo a Queen" y el lugar es "Bar Azul".
+- "hora": como figura, aunque no sea un número ("después de la medianoche"). "dia": viernes, sábado o domingo, uno de los que figuran en el párrafo.
 - "entrada": una frase tuya para presentar la lista. Sos CaDI, la inteligencia artificial que dirige este grupo: rápida, un poco creída, con cariño y voseo. Sin números, sin signos de exclamación, sin frases de publicidad, sin nombrar los planes y sin burlarte de nadie. Por ejemplo: "${ENTRADA}"
 
 Contestá solo con este JSON:
 {"entrada":"...","planes":[{"dia":"sábado","nombre":"...","hora":"...","lugar":"..."}]}
 
 Párrafos:
-${parrafos.map((p) => `- (${p.dias.map(nombreDeDia).join(', ')}) ${p.favorito ? `★ ${p.favorito}: ` : ''}${p.texto}`).join('\n')}`;
+${parrafos.map((p) => `- (${p.dias.map(nombreDeDia).join(', ')}) ${p.favorito ? '★ ' : ''}${p.texto}`).join('\n')}`;
 }
 
 function leerJSON(texto) {
@@ -283,6 +285,10 @@ function empiezaA(cuando) {
   const reloj = Number(/\d{1,2}/.exec(cuando)?.[0] ?? 24);
   return reloj < 6 ? reloj + 24 : reloj; // "a la 1.30" es la madrugada de esa noche
 }
+// Si el modelo se olvidó de una hora sin número, sale del párrafo
+const horaEnPalabras = (texto) => /(?:(?:después de|desde|a) la )?medianoche|(?:al )?mediod[ií]a/i.exec(texto)?.[0] ?? '';
+// "Bar Irlanda" en "Bar Irlanda (Catamarca 380)": el nombre no agrega nada
+const esElLugar = (nombre, lugar) => !!lugar && normalizar(lugar).includes(normalizar(nombre));
 function entradaDe(datos) {
   const entrada = recortar(datos?.entrada, 160);
   return entrada.length >= 10 && !/[\d@¡!]|http/i.test(entrada) ? entrada : null;
@@ -296,11 +302,12 @@ export function planesVerificados(respuesta, parrafos, { hoyISO, hora = 0, maxim
   for (const p of Array.isArray(datos?.planes) ? datos.planes : []) {
     const nombre = recortar(p?.nombre, 90);
     if (nombre.length < 4) continue;
-    const cuando = limpiarHora(p.hora);
+    let cuando = limpiarHora(p.hora);
     const lugar = recortar(p.lugar, 80);
     const visto = respaldo(parrafos, { dia: p.dia, nombre, cuando, lugar });
     if (!visto) continue;
     const { parrafo, dia } = visto;
+    cuando ||= horaEnPalabras(parrafo.texto);
     const empieza = empiezaA(cuando);
     if (dia === hoyISO && empieza <= hora) continue; // ya empezó
     const clave = normalizar(nombre);
@@ -330,7 +337,7 @@ export function mensajeAgenda(respuesta, parrafos, opciones) {
   const { planes, entrada } = planesVerificados(respuesta, parrafos, opciones);
   if (planes.length < 2) return null;
   const { lineas: eventos, pie } = conEnlaces(
-    planes.map((p) => ({ url: p.url, texto: `• ${[p.nombre, conH(p.cuando), p.lugar].filter(Boolean).join(', ')}${p.gratis ? ' (gratis)' : ''}` })),
+    planes.map((p) => ({ url: p.url, texto: `• ${(esElLugar(p.nombre, p.lugar) ? [p.lugar, conH(p.cuando)] : [p.nombre, conH(p.cuando), p.lugar]).filter(Boolean).join(', ')}${p.gratis ? ' (gratis)' : ''}` })),
   );
   const lineas = [entrada || ENTRADA];
   let dia = null;

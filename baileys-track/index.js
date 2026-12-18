@@ -116,6 +116,8 @@ const TOKENS_DESCRIPCION = 550; // la descripción del grupo, cuando hace falta
 // mandaría a esos grupos va ahí en su lugar (ver intervenciones.js)
 const INTERVENCIONES_GRUPOS = listaDeJids(process.env.INTERVENCIONES_GRUPOS).filter((j) => j.endsWith('@g.us'));
 const INTERVENCIONES_ENSAYO = listaDeJids(process.env.INTERVENCIONES_ENSAYO).find((j) => j.endsWith('@g.us')) || null;
+// Adónde van las pruebas a mano ("Probar la agenda"), también cuando ya no se ensaya
+const INTERVENCIONES_PRUEBA = INTERVENCIONES_ENSAYO || listaDeJids(process.env.INTERVENCIONES_PRUEBA).find((j) => j.endsWith('@g.us')) || null;
 const turnos = crearTurnos({ tokensPorMinuto: num(process.env.GROQ_TOKENS_POR_MINUTO, 8000) });
 const RESUMEN_MAX_CARACTERES = num(process.env.RESUMEN_MAX_CARACTERES, 12000); // por pedido a Groq
 const MEMORIA_DIAS = num(process.env.MEMORIA_DIAS, 0); // 0 = no borrar nunca
@@ -1432,7 +1434,7 @@ async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado 
   // Ya se buscó y no hay nada que sirva. El ensayo de la agenda insiste; el aviso no, porque
   // casi todos los días no hay nada.
   if (!forzado && (!ensayo || toca.tipo === 'aviso') && intentos >= MAX_INTENTOS_AGENDA) return null;
-  intentosDeAgenda.set(cuenta, intentos + 1);
+  if (!forzado) intentosDeAgenda.set(cuenta, intentos + 1);
   if (toca.tipo === 'aviso') {
     const parrafos = parrafosDeLugares(await buscarNotas(PARA_HOY), toca.ventana[0]);
     logger.info({ parrafos: parrafos.length }, '🗞️ Aviso de hoy: notas leídas');
@@ -1452,16 +1454,16 @@ async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado 
 }
 
 // Qué tiene para decir CaDI ahora: 0 o 1 pedido. ?forzar=agenda|cumple|aviso prueba sin mirar la
-// hora, y solo con un grupo de ensayo configurado: así una prueba no llega al grupo real.
+// hora, y solo con un grupo de prueba configurado: así una prueba no llega al grupo real.
 app.get('/intervenciones/pendientes', requiereWhatsApp, async (req, res) => {
   const pendientes = [];
   try {
     const forzar = String(req.query.forzar || '');
-    if (forzar && !INTERVENCIONES_ENSAYO) return noHecho(res, 'para probar, cargá INTERVENCIONES_ENSAYO en el .env.', { pendientes });
+    if (forzar && !INTERVENCIONES_PRUEBA) return noHecho(res, 'para probar, cargá INTERVENCIONES_PRUEBA en el .env.', { pendientes });
     const ahora = ahoraSeg();
     const hoyISO = fechaISO(ahora);
     const hora = Number(horaCorta(ahora).slice(0, 2));
-    const ensayo = !!INTERVENCIONES_ENSAYO;
+    const ensayo = !!INTERVENCIONES_ENSAYO || !!forzar; // una prueba a mano nunca va al grupo real
     for (const chat of INTERVENCIONES_GRUPOS) {
       const { cumples } = await datosDelGrupo(chat);
       const prefijo = ensayo ? 'ensayo-' : '';
@@ -1501,7 +1503,7 @@ app.post('/intervenciones/enviar', requiereWhatsApp, async (req, res) => {
       texto = mensajeAgenda(respuesta, p.parrafos, { hoyISO: p.hoyISO, hora: p.hora, estrenos: p.estrenos });
       if (!texto) return noHecho(res, 'quedaron menos de 2 planes comprobados en las notas; se prueba de nuevo en la próxima corrida.');
     }
-    const destino = p.ensayo ? INTERVENCIONES_ENSAYO : p.chat;
+    const destino = p.ensayo ? INTERVENCIONES_PRUEBA : p.chat;
     const mentions = [...new Set([...texto.matchAll(/@(\d{6,})/g)].map((m) => knownJids.get(m[1]) || `${m[1]}@s.whatsapp.net`))];
     // Se anota antes de mandar: si WhatsApp tarda en confirmar, mejor perder uno que repetirlo
     memoria.registrarIntervencion(p.chat, tipoAnotado, p.clave);

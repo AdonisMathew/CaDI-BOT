@@ -246,7 +246,9 @@ Como mucho una por día en cada grupo, y nunca de noche. Para activarlas:
    para no pisarse con el resumen diario.
 4. Revisá en <http://localhost:3001/intervenciones/estado> qué cumpleaños
    entendió. Con **Probar la agenda** mandás una al grupo de ensayo.
-5. Cuando te guste, borrá el valor de `INTERVENCIONES_ENSAYO` y reiniciá.
+5. Cuando te guste, pasá ese id a `INTERVENCIONES_PRUEBA`, borrá el valor de
+   `INTERVENCIONES_ENSAYO` y reiniciá. **Probar la agenda** sigue yendo al grupo
+   de prueba, y lo demás, al real.
 
 Cómo evita inventar planes ([`agenda.js`](./agenda.js)): el modelo elige y
 acorta, y el bridge busca en las notas el párrafo que respalda cada plan: el día,

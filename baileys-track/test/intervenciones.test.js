@@ -245,7 +245,7 @@ test('un párrafo largo se parte en oraciones y los lugares del grupo van primer
   assert.ok(p.length >= 2 && p.every((x) => x.texto.length <= 480));
   assert.equal(p[0].favorito, 'José Cuervo');
   assert.match(p[0].texto, /Izquierda Cero en José Cuervo \(Calle Tres 352\)/);
-  assert.match(promptAgenda(p), /\(Viernes 18\) ★ José Cuervo: /);
+  assert.match(promptAgenda(p), /\(Viernes 18\) ★ (?!José Cuervo:)/); // la marca no nombra el lugar: el modelo la copiaba
   // Una persona que se llama Boris no es el bar
   assert.equal(juntarParrafos([{ texto: 'Viernes 18: charla de Boris Gómez a las 19 en la Biblioteca' }], FINDE)[0].favorito, null);
 });
@@ -292,6 +292,14 @@ test('cada enlace va debajo de su evento, y uno solo al final si sirve para todo
   assert.match(armar({ [texto('Banda Luna', 'Bar Azul')]: 'https://lista.example/luna' }), /• Banda Luna, 22 h, Bar Azul\nhttps:\/\/lista\.example\/luna\n• Fiesta Roja, 22 h, Galpón Verde\nhttps:\/\/lista\.example\/\n\nConfirmen el horario antes de salir\.$/);
   assert.match(armar({}), /• Banda Luna, 22 h, Bar Azul\n• Fiesta Roja, 22 h, Galpón Verde\n\nConfirmen el horario antes de salir:\nhttps:\/\/lista\.example\/$/);
   assert.deepEqual(enlacesDeSalidas('<a href="/nota/77/espectaculos/agenda-larga.html">x</a>', 'https://www.lagaceta.com.ar/tags/1'), ['https://www.lagaceta.com.ar/nota/77/nota.html']);
+});
+
+test('si el modelo pone el lugar como nombre, no lo repite, y completa "medianoche"', () => {
+  const p = juntarParrafos([{ url: 'https://diario.example/1', publicada: '2026-12-18T00:00:00-03:00', texto: DOS_BARES }, { url: 'https://diario.example/1', texto: 'Viernes 18: Ana hará un show a las 21.30 en el Bar Irlanda (Calle Uno 380)' }], FINDE);
+  const m = mensajeAgenda(JSON.stringify({ planes: [{ dia: 'viernes', nombre: 'Bar Irlanda', hora: '21.30', lugar: 'Bar Irlanda (Calle Uno 380)' }, { dia: 'viernes', nombre: 'Izquierda Cero', hora: '', lugar: 'José Cuervo' }] }), p, { hoyISO: '2026-12-18', hora: 12 });
+  assert.match(m, /• Bar Irlanda \(Calle Uno 380\), 21\.30 h\n/);
+  assert.match(m, /• Izquierda Cero, después de la medianoche, José Cuervo\n/);
+  assert.match(promptAgenda(p), /Nunca el nombre del lugar/);
 });
 
 test('separa dos lugares del grupo en un mismo párrafo, y suma la oración que presenta a la banda', () => {

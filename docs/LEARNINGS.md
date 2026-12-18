@@ -504,3 +504,8 @@ que otra toca en el otro"): comprobar contra el párrafo entero dejaba pasar la
 banda de al lado. Para los lugares del grupo se mira solo su parte de la oración. En
 el ensayo el modelo hizo justo esa mezcla: el control la descartó, pero el bar quedó
 afuera. Darle al modelo solo esa parte resuelve las dos cosas.
+La primera agenda que llegó al grupo decía "Bar Irlanda, 21:30 h, Bar Irlanda": los
+párrafos iban marcados con "★ Bar Irlanda:" y el modelo copió esa marca como nombre
+del plan. Los datos eran correctos, así que el control no lo frenó. Cambié el pedido
+después del último ensayo y salió al grupo sin ensayarlo de nuevo: por eso ahora hay
+un grupo de prueba fijo.
