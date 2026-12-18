@@ -302,6 +302,13 @@ test('si el modelo pone el lugar como nombre, no lo repite, y completa "medianoc
   assert.match(promptAgenda(p), /Nunca el nombre del lugar/);
 });
 
+test('aclara cuando una banda toca temas de otra', () => {
+  const texto = 'Viernes 18: a las 23 se presentará Izquierda Cero con temas de Los Famosos en José Cuervo (Calle Tres 352)\nViernes 18: a las 22 Arde Luna hará su tributo a Reina Vieja, en el Bar Norte';
+  const nombres = (...n) => planesVerificados(JSON.stringify({ planes: n.map(([nombre, hora, lugar]) => ({ dia: 'viernes', nombre, hora, lugar })) }), juntarParrafos([{ texto }], FINDE), { hoyISO: '2026-12-18', hora: 12 }).planes.map((p) => p.nombre);
+  assert.deepEqual(nombres(['Izquierda Cero, Los Famosos', '23', 'José Cuervo'], ['Arde Luna, Reina Vieja', '22', 'Bar Norte']), ['Arde Luna, tributo a Reina Vieja', 'Izquierda Cero, temas de Los Famosos']);
+  assert.deepEqual(nombres(['Izquierda Cero, temas de Los Famosos', '23', 'José Cuervo'], ['Arde Luna', '22', 'Bar Norte']), ['Arde Luna', 'Izquierda Cero, temas de Los Famosos']);
+});
+
 test('separa dos lugares del grupo en un mismo párrafo, y suma la oración que presenta a la banda', () => {
   const dos = 'Ana hará un show desde las 21.30 en el Bar Irlanda (Calle Uno 380). Otro grupo recorrerá clásicos en Sala Sur (Calle Dos 427). Más tarde, a las 23, tocará Izquierda Cero en José Cuervo (Calle Tres 352).';
   assert.deepEqual(juntarParrafos([{ publicada: '2026-12-18T00:00:00-03:00', texto: dos }], FINDE).filter((p) => p.favorito).map((p) => [p.favorito, p.texto]).sort(), [['Bar Irlanda', 'Ana hará un show desde las 21.30 en el Bar Irlanda (Calle Uno 380).'], ['José Cuervo', 'Más tarde, a las 23, tocará Izquierda Cero en José Cuervo (Calle Tres 352).']]);

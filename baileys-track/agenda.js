@@ -289,6 +289,17 @@ function empiezaA(cuando) {
 const horaEnPalabras = (texto) => /(?:(?:después de|desde|a) la )?medianoche|(?:al )?mediod[ií]a/i.exec(texto)?.[0] ?? '';
 // "Bar Irlanda" en "Bar Irlanda (Catamarca 380)": el nombre no agrega nada
 const esElLugar = (nombre, lugar) => !!lugar && normalizar(lugar).includes(normalizar(nombre));
+// "Sol, Queen" cuando la nota dice "Sol con temas de Queen": que no parezca que toca Queen
+const DE_OTRA_BANDA = /\b(temas|clásicos|canciones|covers) de ([^.,;()]+?)(?= en |[.,;()]|$)|\b(tributo|homenaje) a ([^.,;()]+?)(?= en |[.,;()]|$)/gi;
+function aclararTributo(nombre, texto) {
+  if (/tema|clasico|cancion|cover|tributo|homenaje/.test(normalizar(nombre))) return nombre;
+  for (const [, que, banda, honor, honrada] of texto.matchAll(DE_OTRA_BANDA)) {
+    const otra = banda || honrada;
+    const i = nombre.toLowerCase().indexOf(otra.toLowerCase());
+    if (i >= 0) return `${nombre.slice(0, i)}${que ? `${que.toLowerCase()} de` : `${honor.toLowerCase()} a`} ${nombre.slice(i)}`;
+  }
+  return nombre;
+}
 function entradaDe(datos) {
   const entrada = recortar(datos?.entrada, 160);
   return entrada.length >= 10 && !/[\d@¡!]|http/i.test(entrada) ? entrada : null;
@@ -313,7 +324,7 @@ export function planesVerificados(respuesta, parrafos, { hoyISO, hora = 0, maxim
     const clave = normalizar(nombre);
     if (vistos.has(clave) || planes.some((x) => x.dia === dia && x.empieza === empieza && mismoLugar(x.lugar, lugar))) continue;
     vistos.add(clave);
-    planes.push({ dia, empieza, nombre, cuando, lugar, gratis: esGratis(parrafo.texto, nombre), url: parrafo.url });
+    planes.push({ dia, empieza, nombre: aclararTributo(nombre, parrafo.texto), cuando, lugar, gratis: esGratis(parrafo.texto, nombre), url: parrafo.url });
   }
   planes.splice(maximo);
   planes.sort((a, b) => a.dia.localeCompare(b.dia) || a.empieza - b.empieza);
@@ -386,7 +397,7 @@ export function mensajeAviso(respuesta, parrafos, { hora = 0 } = {}) {
     const parrafo = parrafos.find((x) => respaldaEnLugar(x.texto, re, plan));
     if (!parrafo) continue;
     const propio = (t) => (normalizar(t).includes(normalizar(sitio)) ? '' : t); // no repetir "José Cuervo"
-    const detalle = [propio(plan.nombre), conH(plan.cuando), propio(plan.lugar)].filter(Boolean).join(', ');
+    const detalle = [propio(aclararTributo(plan.nombre, parrafo.texto)), conH(plan.cuando), propio(plan.lugar)].filter(Boolean).join(', ');
     lineas.set(sitio, { texto: `• *${sitio}:* ${detalle}${esGratis(parrafo.texto, plan.nombre) ? ' (gratis)' : ''}`, url: parrafo.url });
   }
   if (!lineas.size) return null;
