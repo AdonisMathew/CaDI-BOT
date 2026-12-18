@@ -228,7 +228,8 @@ lo podés correr en el momento, sin esperar a la hora siguiente.
   las 10 y las 22. Si la compu estuvo apagada, saluda tarde, hasta las 14 del
   día siguiente.
 - **Agenda del finde:** una vez por semana, entre el viernes a las 10 y el
-  sábado a las 15, manda de 2 a 7 planes con su enlace y los estrenos de cine.
+  sábado a las 15, manda de 2 a 8 planes, cada uno con su enlace, y los
+  estrenos de cine.
   No sale el jueves porque los bares de cada noche recién aparecen en el diario
   de ese día.
 - **Aviso de entre semana:** de lunes a jueves, de 11 a 21, solo si hay algo ese
@@ -262,7 +263,7 @@ De dónde saca los datos ([`fuentes.js`](./fuentes.js)), sin clave ni créditos:
 | Fiestas, museos y teatro | Agenda de El Tucumano |
 | Teatros San Martín y Caviglia | Boletería del Ente Cultural |
 | Recitales | Elevenflow |
-| Cine | Cartelera de Cinemacenter Tucumán; es "estreno" si lo confirma una nota de esa semana |
+| Estrenos de cine | Carteleras de Cinemacenter y Sunstar; cuenta como estreno si lo confirma una nota de La Gaceta de esa semana, que también cubre Atlas y Solar |
 
 Los lugares del grupo (`LUGARES`, en `agenda.js`) van primero: si una página los
 nombra, el modelo tiene que incluirlos. Lo que un lugar publica solo en Instagram

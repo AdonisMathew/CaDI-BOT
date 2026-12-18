@@ -57,7 +57,7 @@ import { detectarPedidoDeResumen } from './periodo.js';
 import { crearTurnos } from './turnos.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
 import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
-import { buscarCine, buscarNotas, PARA_HOY } from './fuentes.js';
+import { buscarEstrenos, buscarNotas, PARA_HOY } from './fuentes.js';
 import { buscarIntegrante, mensajeCumple, paraEnsayar, promptCumple, queToca } from './intervenciones.js';
 
 // =====================================================================
@@ -1440,14 +1440,14 @@ async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado 
     porMandar.set(id, { ...base, parrafos });
     return { id, tipo: toca.tipo, prompt: promptAviso(parrafos, { hoyISO, hora }) };
   }
-  const [notas, cine] = await Promise.all([
+  const [notas, estrenos] = await Promise.all([
     buscarNotas(),
-    buscarCine({ hoyISO }).catch((err) => logger.warn({ motivo: err.message }, 'Agenda sin cartelera de cine')),
+    buscarEstrenos({ hoyISO }).catch((err) => logger.warn({ motivo: err.message }, 'Agenda sin estrenos de cine')),
   ]);
   const parrafos = juntarParrafos(notas, toca.ventana);
-  logger.info({ notas: notas.length, parrafos: parrafos.length, cine: !!cine }, '🗞️ Agenda del finde: notas leídas');
+  logger.info({ notas: notas.length, parrafos: parrafos.length, estrenos: estrenos?.length ?? 0 }, '🗞️ Agenda del finde: notas leídas');
   if (parrafos.length < 2) return null;
-  porMandar.set(id, { ...base, parrafos, cine });
+  porMandar.set(id, { ...base, parrafos, estrenos });
   return { id, tipo: toca.tipo, prompt: promptAgenda(parrafos, { hoyISO, hora }) };
 }
 
@@ -1498,7 +1498,7 @@ app.post('/intervenciones/enviar', requiereWhatsApp, async (req, res) => {
       texto = mensajeAviso(respuesta, p.parrafos, { hora: p.hora });
       if (!texto) return noHecho(res, 'el plan no coincide con lo que dicen las notas.');
     } else {
-      texto = mensajeAgenda(respuesta, p.parrafos, { hoyISO: p.hoyISO, hora: p.hora, cine: p.cine });
+      texto = mensajeAgenda(respuesta, p.parrafos, { hoyISO: p.hoyISO, hora: p.hora, estrenos: p.estrenos });
       if (!texto) return noHecho(res, 'quedaron menos de 2 planes comprobados en las notas; se prueba de nuevo en la próxima corrida.');
     }
     const destino = p.ensayo ? INTERVENCIONES_ENSAYO : p.chat;

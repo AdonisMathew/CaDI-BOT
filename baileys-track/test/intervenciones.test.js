@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { hablaDeLaDescripcion, leerCumples } from '../descripcion.js';
 import zlib from 'node:zlib';
 import { diaDe, juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, parrafosDeNota, planesVerificados, promptAgenda, promptAviso, ventanaDelFinde } from '../agenda.js';
-import { buscarCine, buscarNotas, CINE, enlacesDeSalidas, eventosDeTeatro, eventosElevenflow, eventosElTucumano, notaDeHtml, peliculasDelPDF, proximosEstrenos } from '../fuentes.js';
+import { buscarEstrenos, buscarNotas, CINE, enlacesDeSalidas, eventosDeTeatro, eventosElevenflow, eventosElTucumano, notaDeHtml, peliculasDelPDF, peliculasDeSunstar } from '../fuentes.js';
 import { buscarIntegrante, mensajeCumple, paraEnsayar, queToca } from '../intervenciones.js';
 
 const cortos = (d) => leerCumples(d).map((c) => `${c.nombre} ${c.dia}/${c.mes}`);
@@ -257,11 +257,11 @@ test('no repite un evento que cuentan dos páginas, y ordena la madrugada al fin
 });
 
 test('lee los listados de eventos', () => {
-  const caja = (dia, semana, nombre, hora) => `<span class="fecha-mes">Dic</span><br><span class="fecha-numero">${dia}</span><br> <span class="fecha-dia">${semana}</span><div class="caja-categoria cat-fiestas">Fiestas</div><a href="x"><h1 itemprop="headline" class="entry-title interna">${nombre}</h1></a><div class="caja-hora">${hora}</div><a href="y"><div class="caja-lugar">La Casona</div></a>`;
-  assert.deepEqual(eventosElTucumano(caja(19, 'Sábado', 'Bailunga', '23:59') + caja(20, 'Domingo', 'Sin hora', '')), ['Sábado 19 de diciembre: Bailunga, a las 23:59, en La Casona']);
-  assert.deepEqual(eventosDeTeatro('<h2>GALA – BALLET NORTE – 18/12/2026 – 21.00hs – TSM</h2><p>viernes 18 de diciembre de 2026 21:00 Teatro Norte - Av. Uno 601 - TUCUMAN</p>'), ['Viernes 18 de diciembre: Gala – Ballet Norte, a las 21:00, en Teatro Norte, Av. Uno 601']);
+  const caja = (dia, semana, nombre, hora) => `<span class="fecha-mes">Dic</span><br><span class="fecha-numero">${dia}</span><br> <span class="fecha-dia">${semana}</span><div class="caja-categoria cat-fiestas">Fiestas</div><a href="https://agenda.example/evento/${dia}/x"><h1 itemprop="headline" class="entry-title interna">${nombre}</h1></a><div class="caja-hora">${hora}</div><a href="y"><div class="caja-lugar">La Casona</div></a>`;
+  assert.deepEqual(eventosElTucumano(caja(19, 'Sábado', 'Bailunga', '23:59') + caja(20, 'Domingo', 'Sin hora', '')), [{ texto: 'Sábado 19 de diciembre: Bailunga, a las 23:59, en La Casona', url: 'https://agenda.example/evento/19/x' }]);
+  assert.deepEqual(eventosDeTeatro('<h2><a href="https://teatro.example/gala/" rel="bookmark">GALA &#8211; BALLET NORTE &#8211; 18/12/2026 &#8211; 21.00hs &#8211; TSM</a></h2><p>viernes 18 de diciembre de 2026 21:00 Teatro Norte - Av. Uno 601 - TUCUMAN</p>'), [{ texto: 'Viernes 18 de diciembre: Gala – Ballet Norte, a las 21:00, en Teatro Norte, Av. Uno 601', url: 'https://teatro.example/gala/' }]);
   const ld = (o) => `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
-  assert.deepEqual(eventosElevenflow(ld({ '@type': 'ItemList', itemListElement: [{ item: { '@type': 'MusicEvent', name: 'Luna', startDate: '2026-12-19T21:30:00-03:00', location: { name: 'Bar Azul' } } }, { item: { '@type': 'MusicEvent', name: 'Sin hora', startDate: '2026-12-19' } }] }) + '<script type="application/ld+json">{roto</script>'), ['Sábado 19 de diciembre: Luna, a las 21:30, en Bar Azul']);
+  assert.deepEqual(eventosElevenflow(ld({ '@type': 'ItemList', itemListElement: [{ item: { '@type': 'MusicEvent', name: 'Luna', url: 'https://recitales.example/luna', startDate: '2026-12-19T21:30:00-03:00', location: { name: 'Bar Azul' } } }, { item: { '@type': 'MusicEvent', name: 'Sin hora', startDate: '2026-12-19' } }] }) + '<script type="application/ld+json">{roto</script>'), [{ texto: 'Sábado 19 de diciembre: Luna, a las 21:30, en Bar Azul', url: 'https://recitales.example/luna' }]);
   // y lo que sale de ahí se comprueba como cualquier párrafo
   assert.deepEqual(parrafosDeNota({ texto: 'Sábado 19 de diciembre: Bailunga, a las 23:59, en La Casona\nViernes 25 de diciembre: Otra, a las 22:00, en La Casona' }, FINDE).map((p) => p.dias.join()), ['2026-12-19']);
 });
@@ -269,20 +269,36 @@ test('lee los listados de eventos', () => {
 const pdfDe = (...textos) => Buffer.concat([Buffer.from('%PDF-1.3\n1 0 obj <</Filter /FlateDecode>>\nstream\n'), zlib.deflateSync(Buffer.from(textos.map((t) => `BT (${t}) Tj ET`).join('\n'), 'latin1')), Buffer.from('\nendstream\nendobj')]);
 const CARTELERA = pdfDe('CARTELERA VALIDA DESDE 17/12/2026 AL 23/12/2026', 'EL VIAJE: PARTE TRES - 2D CAST', 'EL VIAJE: PARTE TRES - 2D SUB', 'LA CASA DEL LAGO - 3D CAST', '19:10');
 
-test('arma el cine con la cartelera, y marca como estreno solo lo que confirma una nota de la semana', async () => {
+test('los estrenos juntan las carteleras y solo vale lo que confirma una nota de la semana', async () => {
   assert.deepEqual(peliculasDelPDF(CARTELERA), { desde: '2026-12-17', hasta: '2026-12-23', peliculas: ['El Viaje: Parte Tres', 'La Casa del Lago'] });
   assert.equal(peliculasDelPDF(Buffer.from('<html>error</html>')), null);
-  const PROXIMOS = '<p>Desde: Jueves 24 de Diciembre de 2026</p><h3>PERROS EN EL ESPACIO</h3><p>Desde: Jueves 31 de Diciembre de 2026</p><h3>OTRA</h3>';
-  assert.equal(proximosEstrenos(PROXIMOS)[0].nombre, 'Perros en el Espacio');
-  const nota = (dia) => `<meta property="article:published_time" content="2026-12-${dia}T00:00:00-03:00"/><p>Llega a los cines "El viaje: parte tres", el cierre de la saga</p><p>La directora de La casa del lago opinó</p>`;
-  const web = (dia) => async (url) => new Response(url === CINE.cartelera ? CARTELERA : url === CINE.proximos ? PROXIMOS : url === CINE.notas ? '<a href="/nota/5/espectaculos/estrenos.html">x</a>' : nota(dia));
-  const cine = await buscarCine({ hoyISO: '2026-12-18', pedir: web('17') });
-  assert.deepEqual([cine.estrenos, cine.enCartel, cine.proximos], [['El Viaje: Parte Tres'], ['La Casa del Lago'], [{ iso: '2026-12-24', nombre: 'Perros en el Espacio' }]]);
-  assert.deepEqual((await buscarCine({ hoyISO: '2026-12-18', pedir: web('03') })).estrenos, []); // nota vieja
-  assert.equal(await buscarCine({ hoyISO: '2026-12-29', pedir: web('17') }), null); // cartelera vencida
-  const m = mensajeAgenda(resp(BUENOS), parrafos, { ...AHORA, cine });
-  assert.match(m, /\*En el cine\*\n• Estreno: El Viaje: Parte Tres\n• También en cartel: La Casa del Lago\n• El jueves 24 se estrena Perros en el Espacio\n/);
-  assert.doesNotMatch(mensajeAgenda(resp(BUENOS), parrafos, AHORA), /cine\*/);
+  const SUNSTAR = '<h4>Duna (Pre-Venta)</h4><h4><svg></svg> El viaje: parte 3 2D Castellano</h4>Horarios<h4>3D El viaje: parte 3 Subtitulada</h4><h4>Perros en el espacio 2D castellano</h4>';
+  assert.deepEqual(peliculasDeSunstar(SUNSTAR), ['El Viaje: Parte 3', 'Perros en el Espacio']);
+  const nota = (dia) => `<meta property="article:published_time" content="2026-12-${dia}T00:00:00-03:00"/><p>Llega a los cines "El viaje: parte tres", el cierre de la saga</p><p>También se estrena Perros en el espacio</p><p>La directora de La casa del lago opinó</p>`;
+  const web = (dia, { cinemacenter = CARTELERA } = {}) => async (url) => new Response(url === CINE.cinemacenter ? cinemacenter : url === CINE.sunstar ? SUNSTAR : url === CINE.notas ? '<a href="/nota/5/espectaculos/estrenos.html">x</a>' : nota(dia));
+  const estrenos = await buscarEstrenos({ hoyISO: '2026-12-18', pedir: web('17') });
+  assert.deepEqual(estrenos, ['El Viaje: Parte Tres', 'Perros en el Espacio']); // una vez cada una
+  assert.deepEqual(await buscarEstrenos({ hoyISO: '2026-12-18', pedir: web('03') }), []); // nota vieja
+  assert.deepEqual(await buscarEstrenos({ hoyISO: '2026-12-18', pedir: web('17', { cinemacenter: 'caída' }) }), ['El Viaje: Parte 3', 'Perros en el Espacio']);
+  const m = mensajeAgenda(resp(BUENOS), parrafos, { ...AHORA, estrenos });
+  assert.match(m, /\n\n\*Estrenos en los cines de Tucumán\*\n• El Viaje: Parte Tres\n• Perros en el Espacio\n\nConfirmen/);
+  assert.doesNotMatch(mensajeAgenda(resp(BUENOS), parrafos, { ...AHORA, estrenos: [] }), /cines/);
+});
+
+test('cada enlace va debajo de su evento, y uno solo al final si sirve para todos', () => {
+  const texto = (nombre, lugar) => `Sábado 19 de diciembre: ${nombre}, a las 22:00, en ${lugar}`;
+  const planes = [{ dia: 'sábado', nombre: 'Banda Luna', hora: '22', lugar: 'Bar Azul' }, { dia: 'sábado', nombre: 'Fiesta Roja', hora: '22', lugar: 'Galpón Verde' }];
+  const armar = (enlaces) => mensajeAgenda(JSON.stringify({ planes }), juntarParrafos([{ url: 'https://lista.example/', enlaces, texto: `${texto('Banda Luna', 'Bar Azul')}\n${texto('Fiesta Roja', 'Galpón Verde')}` }], FINDE), { hoyISO: '2026-12-18', hora: 12 });
+  assert.match(armar({ [texto('Banda Luna', 'Bar Azul')]: 'https://lista.example/luna' }), /• Banda Luna, 22 h, Bar Azul\nhttps:\/\/lista\.example\/luna\n• Fiesta Roja, 22 h, Galpón Verde\nhttps:\/\/lista\.example\/\n\nConfirmen el horario antes de salir\.$/);
+  assert.match(armar({}), /• Banda Luna, 22 h, Bar Azul\n• Fiesta Roja, 22 h, Galpón Verde\n\nConfirmen el horario antes de salir:\nhttps:\/\/lista\.example\/$/);
+  assert.deepEqual(enlacesDeSalidas('<a href="/nota/77/espectaculos/agenda-larga.html">x</a>', 'https://www.lagaceta.com.ar/tags/1'), ['https://www.lagaceta.com.ar/nota/77/nota.html']);
+});
+
+test('separa dos lugares del grupo en un mismo párrafo, y suma la oración que presenta a la banda', () => {
+  const dos = 'Ana hará un show desde las 21.30 en el Bar Irlanda (Calle Uno 380). Otro grupo recorrerá clásicos en Sala Sur (Calle Dos 427). Más tarde, a las 23, tocará Izquierda Cero en José Cuervo (Calle Tres 352).';
+  assert.deepEqual(juntarParrafos([{ publicada: '2026-12-18T00:00:00-03:00', texto: dos }], FINDE).filter((p) => p.favorito).map((p) => [p.favorito, p.texto]).sort(), [['Bar Irlanda', 'Ana hará un show desde las 21.30 en el Bar Irlanda (Calle Uno 380).'], ['José Cuervo', 'Más tarde, a las 23, tocará Izquierda Cero en José Cuervo (Calle Tres 352).']]);
+  const presentada = 'Trueno Gris es un clásico del punk nacional. La banda formada en 1999 en el sur actuará a las 22 en La Taberna de Saturno (Calle Uno y Calle Dos), con invitados.';
+  assert.match(juntarParrafos([{ publicada: '2026-12-18T00:00:00-03:00', texto: presentada }], FINDE)[0].texto, /^Trueno Gris es .* Taberna de Saturno/);
 });
 
 test('reparte los párrafos entre los días y deja afuera la televisión', () => {

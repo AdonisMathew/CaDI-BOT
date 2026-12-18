@@ -23,6 +23,8 @@ const LUGARES = [
   ['Boris', /\bresto boris\b|\ben boris\b|\bboris \(/],
   ['Bailunga', /\bbailunga\b/],
   ['Zap Cine', /\bzap ?cine\b/],
+  ['La Taberna de Saturno', /\btaberna de saturno\b/],
+  ['Bar Irlanda', /\bbar irlanda\b/],
 ];
 const GUSTOS = [/\bferias?\b/, /\bteatros?\b/];
 const DE_TELE = /\bse emit(?:e|ira)\b|\bel trece\b|\btelefe\b|\bcanal \d|\btelevision\b|\bstreaming\b/;
@@ -142,7 +144,7 @@ function separarLugares(p) {
   const tramo = tramoDelLugar(p.texto, re);
   if (!tramo || !CON_HORA.test(normalizar(tramo))) return [{ ...p, favorito }];
   const resto = p.texto.replace(tramo, '').replace(/,?\s+mientras que\s*(?=[.;]|$)/, '').trim();
-  return [{ ...p, texto: tramo, favorito }, ...(resto.length >= 20 && CON_HORA.test(normalizar(resto)) ? [{ ...p, texto: resto, favorito: null }] : [])];
+  return [{ ...p, texto: tramo, favorito }, ...(resto.length >= 20 && CON_HORA.test(normalizar(resto)) ? separarLugares({ ...p, texto: resto }) : [])];
 }
 
 /**
@@ -151,7 +153,7 @@ function separarLugares(p) {
  * grupo, después una feria y una obra de teatro, y después uno de cada nota.
  */
 export function juntarParrafos(notas, ventana, { maxCaracteres = 7000 } = {}) {
-  const porNota = notas.map((nota) => parrafosDeNota(nota, ventana).flatMap((p) => separarLugares({ ...p, url: nota.url })));
+  const porNota = notas.map((nota) => parrafosDeNota(nota, ventana).flatMap((p) => separarLugares({ ...p, url: nota.enlaces?.[p.texto] ?? nota.url })));
   const intercalados = [];
   for (let i = 0; porNota.some((l) => l[i]); i++) intercalados.push(...porNota.map((l) => l[i]).filter(Boolean));
 
@@ -176,7 +178,7 @@ export function juntarParrafos(notas, ventana, { maxCaracteres = 7000 } = {}) {
 export function parrafosDeLugares(notas, dia) {
   const recientes = notas.filter((n) => !n.publicada || n.publicada.slice(0, 10) >= diaDe(dia.iso, -1).iso);
   return recientes
-    .flatMap((nota) => parrafosDeNota(nota, [dia], { maximo: 1600 }).flatMap((p) => separarLugares({ ...p, url: nota.url })))
+    .flatMap((nota) => parrafosDeNota(nota, [dia], { maximo: 1600 }).flatMap((p) => separarLugares({ ...p, url: nota.enlaces?.[p.texto] ?? nota.url })))
     .filter((p) => p.favorito)
     .slice(0, 4);
 }
@@ -187,7 +189,7 @@ const ENTRADA = 'Su directora revisó qué hay para hacer este finde. De nada.';
 
 export function promptAgenda(parrafos, { hoyISO, hora } = {}) {
   const ahora = hoyISO ? `\n- Ahora es ${nombreDeDia(hoyISO).toLowerCase()} a las ${hora}: no pongas nada que ya haya empezado.` : '';
-  return `Abajo hay párrafos de diarios de Tucumán con cosas para hacer este fin de semana. Elegí entre 5 y 7 planes para un grupo de amigos jóvenes de San Miguel de Tucumán: música, bares, teatro, ferias, comida, paseos, fiestas. Variá los días y el tipo de plan. Evitá lo escolar, lo religioso, los trámites, las clases y la televisión. Los estrenos de cine van aparte: no los pongas.
+  return `Abajo hay párrafos de diarios de Tucumán con cosas para hacer este fin de semana. Elegí entre 5 y 8 planes para un grupo de amigos jóvenes de San Miguel de Tucumán: música, bares, teatro, ferias, comida, paseos, fiestas. Variá los días y el tipo de plan. Evitá lo escolar, lo religioso, los trámites, las clases y la televisión. Los estrenos de cine van aparte: no los pongas.
 
 Reglas:
 - Los párrafos con ★ son de lugares a los que el grupo va siempre: poné sí o sí el plan de ese lugar.
@@ -231,7 +233,11 @@ function tramoDelLugar(texto, re) {
   const tramos = oraciones(texto).flatMap((o) => o.split(/;\s+|,?\s+mientras que\s+/));
   const i = tramos.findIndex((t) => re.test(normalizar(t)));
   if (i < 0) return null;
-  return i && tramos[i].length < 60 ? `${tramos[i - 1]} ${tramos[i]}` : tramos[i]; // "Organiza Zap Cine."
+  // Suma la oración de antes si esta es muy corta ("Organiza Zap Cine.") o si la de antes solo
+  // presenta a la banda: no tiene hora ni dirección, así que no es el plan de otro lugar
+  const previa = tramos[i - 1];
+  const presenta = previa && !CON_HORA.test(normalizar(previa)) && !/\([^)]*\d/.test(previa);
+  return previa && (tramos[i].length < 60 || presenta) && texto.includes(`${previa} ${tramos[i]}`) ? `${previa} ${tramos[i]}` : tramos[i];
 }
 
 // ¿El párrafo respalda este plan en ese lugar? La hora puede estar en otra oración ("ambas a las 20")
@@ -283,7 +289,7 @@ function entradaDe(datos) {
 }
 
 /** Los planes del modelo que de verdad están en las notas, en orden */
-export function planesVerificados(respuesta, parrafos, { hoyISO, hora = 0, maximo = 7 } = {}) {
+export function planesVerificados(respuesta, parrafos, { hoyISO, hora = 0, maximo = 8 } = {}) {
   const datos = leerJSON(respuesta);
   const vistos = new Set();
   const planes = [];
@@ -309,30 +315,34 @@ export function planesVerificados(respuesta, parrafos, { hoyISO, hora = 0, maxim
 
 const enLista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l.at(-1)}` : l[0]);
 
-// Las películas salen directo de la cartelera: el modelo no las toca
-function lineasDeCine(cine) {
-  if (!cine) return [];
-  const { estrenos = [], enCartel = [], proximos = [], url } = cine;
-  const lineas = [];
-  if (estrenos.length) lineas.push(`• ${estrenos.length > 1 ? 'Estrenos' : 'Estreno'}: ${enLista(estrenos.slice(0, 5))}`);
-  if (enCartel.length) lineas.push(`• ${estrenos.length ? 'También en cartel' : 'En cartel'}: ${enLista(enCartel.slice(0, 5))}`);
-  for (const p of proximos.slice(0, 2)) lineas.push(`• El ${nombreDeDia(p.iso).toLowerCase()} se estrena ${p.nombre}`);
-  return lineas.length ? ['', '*En el cine*', ...lineas, `• Horarios de Cinemacenter: ${url}`] : [];
+// Cada enlace va debajo de su evento; si uno solo sirve para todos, va una vez al final
+function conEnlaces(eventos) {
+  const urls = new Set(eventos.map((e) => e.url));
+  const unico = urls.size === 1 ? eventos[0].url : null;
+  return {
+    lineas: eventos.map((e) => (unico || !e.url ? e.texto : `${e.texto}\n${e.url}`)),
+    pie: unico ? ['', 'Confirmen el horario antes de salir:', unico] : ['', 'Confirmen el horario antes de salir.'],
+  };
 }
 
 /** El mensaje final, o null si quedaron menos de 2 planes comprobados */
 export function mensajeAgenda(respuesta, parrafos, opciones) {
   const { planes, entrada } = planesVerificados(respuesta, parrafos, opciones);
   if (planes.length < 2) return null;
+  const { lineas: eventos, pie } = conEnlaces(
+    planes.map((p) => ({ url: p.url, texto: `• ${[p.nombre, conH(p.cuando), p.lugar].filter(Boolean).join(', ')}${p.gratis ? ' (gratis)' : ''}` })),
+  );
   const lineas = [entrada || ENTRADA];
   let dia = null;
-  for (const p of planes) {
+  for (const [i, p] of planes.entries()) {
     if (p.dia !== dia) lineas.push('', `*${nombreDeDia(p.dia)}*`);
     dia = p.dia;
-    lineas.push(`• ${[p.nombre, conH(p.cuando), p.lugar].filter(Boolean).join(', ')}${p.gratis ? ' (gratis)' : ''}`);
+    lineas.push(eventos[i]);
   }
-  lineas.push(...lineasDeCine(opciones?.cine));
-  lineas.push('', 'Confirmen el horario antes de salir:', ...[...new Set(planes.map((p) => p.url).filter(Boolean))].slice(0, 4));
+  // Los estrenos salen directo de las carteleras: el modelo no los toca
+  const estrenos = opciones?.estrenos || [];
+  if (estrenos.length) lineas.push('', '*Estrenos en los cines de Tucumán*', ...estrenos.slice(0, 6).map((e) => `• ${e}`));
+  lineas.push(...pie);
   return lineas.join('\n');
 }
 
@@ -373,6 +383,6 @@ export function mensajeAviso(respuesta, parrafos, { hora = 0 } = {}) {
     lineas.set(sitio, { texto: `• *${sitio}:* ${detalle}${esGratis(parrafo.texto, plan.nombre) ? ' (gratis)' : ''}`, url: parrafo.url });
   }
   if (!lineas.size) return null;
-  const planes = [...lineas.values()];
-  return [entradaDe(datos) || ENTRADA_AVISO, '', ...planes.map((l) => l.texto), '', 'Confirmen el horario antes de salir:', ...new Set(planes.map((l) => l.url).filter(Boolean))].join('\n');
+  const { lineas: eventos, pie } = conEnlaces([...lineas.values()]);
+  return [entradaDe(datos) || ENTRADA_AVISO, '', ...eventos, ...pie].join('\n');
 }

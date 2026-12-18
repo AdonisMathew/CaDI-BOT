@@ -1,8 +1,8 @@
 // CaDI - De dónde sale la agenda del finde
 //
 // Lee páginas públicas de Tucumán: las notas de salidas de los diarios, los listados de
-// eventos (El Tucumano, la boletería del Ente Cultural, Elevenflow) y la cartelera de
-// Cinemacenter. Todas permiten leerlas (robots.txt) y ninguna pide clave. Los listados se
+// eventos (El Tucumano, la boletería del Ente Cultural, Elevenflow) y las carteleras de
+// Cinemacenter y Sunstar. Todas permiten leerlas (robots.txt) y ninguna pide clave. Los listados se
 // pasan a renglones como "Sábado 19 de diciembre: Nombre, a las 21:00, en Lugar", para que
 // agenda.js los compruebe igual que a un párrafo de diario.
 
@@ -30,7 +30,9 @@ export function enlacesDeSalidas(html, pagina, { maximo = 4, todas = false } = {
     const sirve = todas ? /\/(?:espectaculos|guia-para-salir)\//.test(href) : DE_SALIDAS.test(titulo) && !DEL_CLIMA.test(titulo);
     if (sirve) notas.set(id, new URL(href, pagina).href);
   }
-  return [...notas].sort((x, y) => y[0] - x[0]).slice(0, maximo).map(([, url]) => url);
+  // La Gaceta encuentra la nota por el número: así el enlace entra en un renglón de WhatsApp
+  const corto = (url, id) => (/^https:\/\/www\.lagaceta\.com\.ar\//.test(url) ? `https://www.lagaceta.com.ar/nota/${id}/nota.html` : url);
+  return [...notas].sort((x, y) => y[0] - x[0]).slice(0, maximo).map(([id, url]) => corto(url, id));
 }
 
 const ENTIDADES = { nbsp: ' ', amp: '&', quot: '"', lt: '<', gt: '>', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', uuml: 'ü', ntilde: 'ñ', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', ndash: '–', mdash: '—', deg: '°', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', iexcl: '¡', iquest: '¿', hellip: '…' };
@@ -51,7 +53,8 @@ export function notaDeHtml(html) {
 // ---------- Listados de eventos ----------
 
 const limpio = (html) => notaDeHtml(html).texto.replace(/\s+/g, ' ').trim();
-const renglon = ({ semana, dia, mes, nombre, hora, lugar }) => `${semana} ${dia} de ${mes}: ${nombre}, a las ${hora}${lugar ? `, en ${lugar}` : ''}`;
+// Cada evento: { texto, url }, con el enlace a su página si tiene una
+const renglon = ({ semana, dia, mes, nombre, hora, lugar, url = null }) => ({ texto: `${semana} ${dia} de ${mes}: ${nombre}, a las ${hora}${lugar ? `, en ${lugar}` : ''}`.replace(/\s+/g, ' '), url });
 
 /** Agenda de El Tucumano: fecha, nombre, hora y lugar de cada evento */
 export function eventosElTucumano(html) {
@@ -61,7 +64,7 @@ export function eventosElTucumano(html) {
     .map((b) => {
       const dato = (clase) => limpio(new RegExp(`class="[^"]*${clase}[^"]*"[^>]*>([\\s\\S]*?)</`).exec(b)?.[1] ?? '');
       const mes = MESES.find((m) => m.startsWith(normalizar(b.slice(0, 3))));
-      return { mes, dia: dato('fecha-numero'), semana: dato('fecha-dia'), nombre: dato('entry-title'), hora: dato('caja-hora'), lugar: dato('caja-lugar') };
+      return { mes, dia: dato('fecha-numero'), semana: dato('fecha-dia'), nombre: dato('entry-title'), hora: dato('caja-hora'), lugar: dato('caja-lugar'), url: /href="(https:\/\/[^"]*\/evento\/[^"]+)"/.exec(b)?.[1] };
     })
     .filter((e) => e.mes && e.dia && e.nombre && /^\d{1,2}:\d{2}$/.test(e.hora))
     .map(renglon);
@@ -69,13 +72,14 @@ export function eventosElTucumano(html) {
 
 /** Boletería del Ente Cultural (teatros San Martín y Caviglia): el título y, abajo, la fecha */
 export function eventosDeTeatro(html) {
+  const enlaces = new Map([...String(html).matchAll(/<a href="([^"]+)" rel="bookmark">([\s\S]*?)<\/a>/g)].map(([, url, t]) => [limpio(t), url]));
   const lineas = notaDeHtml(html).texto.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
   const FECHA = new RegExp(`^(\\S+) (\\d{1,2}) de (${MESES.join('|')}) de \\d{4} (\\d{1,2}:\\d{2}) (.+)$`, 'i');
   return lineas.flatMap((l, i) => {
     const m = FECHA.exec(l);
     if (!m || !i) return [];
     const nombre = titulo(lineas[i - 1].replace(/\s*[–-]\s*\d{1,2}\/\d{1,2}\/\d{2,4}.*$/, '')); // viene en mayúsculas: "… – 18/12/2026 – 21.00hs – TSM"
-    return [renglon({ semana: m[1][0].toUpperCase() + m[1].slice(1), dia: m[2], mes: m[3], nombre, hora: m[4], lugar: m[5].replace(/ - TUCUMAN$/i, '').replace(' - ', ', ') })];
+    return [renglon({ semana: m[1][0].toUpperCase() + m[1].slice(1), dia: m[2], mes: m[3], nombre, hora: m[4], lugar: m[5].replace(/ - TUCUMAN$/i, '').replace(' - ', ', '), url: enlaces.get(lineas[i - 1]) })];
   });
 }
 
@@ -94,7 +98,7 @@ export function eventosElevenflow(html) {
       const [, iso, hora] = /^(\d{4}-\d\d-\d\d)T(\d\d:\d\d)/.exec(e?.startDate) || [];
       if (!iso || !/Event/.test(e['@type']) || !e.name) continue; // sin hora no sirve
       const d = diaDe(iso);
-      eventos.push(renglon({ semana: NOMBRES[d.semana], dia: d.dia, mes: MESES[d.mes - 1], nombre: e.name, hora, lugar: e.location?.name }));
+      eventos.push(renglon({ semana: NOMBRES[d.semana], dia: d.dia, mes: MESES[d.mes - 1], nombre: e.name, hora, lugar: e.location?.name, url: e.url }));
     }
   }
   return eventos;
@@ -127,7 +131,12 @@ const logrados = (r) => r.filter((x) => x.status === 'fulfilled').map((x) => x.v
 /** Las notas de salidas y los listados, como [{ url, texto, publicada }]. Si una página no anda, sigue con las demás. */
 export async function buscarNotas({ pedir = fetch, secciones = SECCIONES, listados = LISTADOS } = {}) {
   const leer = async (url) => (await abrir(pedir, url)).text();
-  const deListados = Promise.allSettled(listados.map(async ({ url, eventos }) => ({ url, publicada: null, texto: eventos(await leer(url)).join('\n') })));
+  const deListados = Promise.allSettled(
+    listados.map(async ({ url, eventos }) => {
+      const lista = eventos(await leer(url));
+      return { url, publicada: null, texto: lista.map((e) => e.texto).join('\n'), enlaces: Object.fromEntries(lista.filter((e) => e.url).map((e) => [e.texto, e.url])) };
+    }),
+  );
   const paginas = await Promise.allSettled(secciones.map((s) => leer(s.url)));
   const urls = new Set(paginas.flatMap((p, i) => (p.status === 'fulfilled' ? enlacesDeSalidas(p.value, secciones[i].url, secciones[i]) : [])));
   const notas = await Promise.allSettled([...urls].map(async (url) => ({ url, ...notaDeHtml(await leer(url)) })));
@@ -139,8 +148,8 @@ export async function buscarNotas({ pedir = fetch, secciones = SECCIONES, listad
 // ---------- Cine ----------
 
 export const CINE = {
-  cartelera: 'https://www.cinemacenter.com.ar/pdf/horariospdf.php?cityId=13', // Tucumán
-  proximos: 'https://www.cinemacenter.com.ar/estrenos/',
+  cinemacenter: 'https://www.cinemacenter.com.ar/pdf/horariospdf.php?cityId=13', // Tucumán
+  sunstar: 'https://boleteria.cinesunstar.com/GetShowsByCinema.php?CinemaId=8002', // Portal Tucumán
   notas: 'https://www.lagaceta.com.ar/tags/2334/tv-cine-series',
 };
 
@@ -173,15 +182,15 @@ export function peliculasDelPDF(buffer) {
   return { desde: `${fechas[3]}-${fechas[2]}-${fechas[1]}`, hasta: `${fechas[6]}-${fechas[5]}-${fechas[4]}`, peliculas };
 }
 
-/** Los próximos estrenos: [{ iso, nombre }] */
-export function proximosEstrenos(html) {
-  const lineas = notaDeHtml(html).texto.split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  return lineas.flatMap((l, i) => {
-    const m = /^Desde: \S+ (\d{1,2}) de (\S+) de (\d{4})$/i.exec(l);
-    const mes = m && MESES.indexOf(normalizar(m[2])) + 1;
-    return mes && lineas[i + 1] ? [{ iso: `${m[3]}-${String(mes).padStart(2, '0')}-${m[1].padStart(2, '0')}`, nombre: titulo(recortar(lineas[i + 1], 90)) }] : [];
-  });
+/** Las películas con funciones en la boletería de Sunstar: "3D Avengers: doomsday Castellano" */
+export function peliculasDeSunstar(html) {
+  const titulos = [...String(html).matchAll(/<h4>([\s\S]*?)<\/h4>/g)].map(([, t]) => limpio(t));
+  const FORMATO = /\b[234]D\b|\b(?:castellano|subtitulad[ao])\b/gi;
+  return [...new Set(titulos.filter((t) => /\b[234]D\b/i.test(t)).map((t) => titulo(t.replace(FORMATO, ' ').replace(/\s+/g, ' ').trim())))];
 }
+
+const NUMEROS = { uno: '1', dos: '2', tres: '3', cuatro: '4', cinco: '5', seis: '6' };
+const claveDe = (t) => plano(t).replace(/[a-z]+/g, (p) => NUMEROS[p] ?? p); // "Parte Tres" = "parte 3"
 
 // ¿Una nota de esta semana habla del estreno de esta película? El título y "estreno" o
 // "llega", en el mismo párrafo. Los diarios acortan "Duna: Parte Tres" a "Duna".
@@ -191,25 +200,31 @@ const seEstreno = (pelicula, notas) => {
   return notas.some((n) => n.texto.split('\n').some((l) => /estren|\blleg(?:a|o|an|aron)\b/.test(normalizar(l)) && plano(l).includes(buscado)));
 };
 
-/** Qué hay en el cine: { estrenos, enCartel, proximos, url }, o null si no hay cartelera de esta semana */
-export async function buscarCine({ hoyISO, pedir = fetch } = {}) {
+/**
+ * Los estrenos de esta semana en los cines de Tucumán: ["Duna: Parte Tres"]. Las películas
+ * salen de las carteleras de Cinemacenter y Sunstar; que sean estreno, de las notas de La
+ * Gaceta, que cubren también Atlas y Solar (no tienen una cartelera que se pueda leer).
+ */
+export async function buscarEstrenos({ hoyISO, pedir = fetch } = {}) {
   const bytes = async (url) => Buffer.from(await (await abrir(pedir, url)).arrayBuffer());
-  const semana = diaDe(hoyISO).semana;
-  const jueves = diaDe(hoyISO, -((semana + 3) % 7)).iso; // la semana del cine empieza el jueves
+  const texto = async (url) => (await bytes(url)).toString('utf8');
+  const jueves = diaDe(hoyISO, -((diaDe(hoyISO).semana + 3) % 7)).iso; // la semana del cine empieza el jueves
   const deLaGaceta = async () => {
-    const html = (await bytes(CINE.notas)).toString('utf8');
-    const urls = enlacesDeSalidas(html, CINE.notas, { todas: true, maximo: 12 });
-    const notas = logrados(await Promise.allSettled(urls.map(async (u) => notaDeHtml((await bytes(u)).toString('utf8')))));
+    const urls = enlacesDeSalidas(await texto(CINE.notas), CINE.notas, { todas: true, maximo: 12 });
+    const notas = logrados(await Promise.allSettled(urls.map(async (u) => notaDeHtml(await texto(u)))));
     return notas.filter((n) => n.publicada && n.publicada.slice(0, 10) >= diaDe(jueves, -3).iso);
   };
-  const [pdf, proximos, notas] = await Promise.allSettled([bytes(CINE.cartelera), bytes(CINE.proximos), deLaGaceta()]);
-  const cartel = pdf.status === 'fulfilled' ? peliculasDelPDF(pdf.value) : null;
-  if (!cartel || cartel.hasta < hoyISO || cartel.desde > diaDe(hoyISO, 2).iso) return null;
-  const nuevas = cartel.peliculas.filter((p) => notas.status === 'fulfilled' && seEstreno(p, notas.value));
-  return {
-    estrenos: nuevas,
-    enCartel: cartel.peliculas.filter((p) => !nuevas.includes(p)),
-    proximos: proximos.status === 'fulfilled' ? proximosEstrenos(proximos.value.toString('latin1')).filter((e) => e.iso > hoyISO && e.iso <= diaDe(hoyISO, 7).iso) : [],
-    url: CINE.cartelera,
+  const deCinemacenter = async () => {
+    const cartel = peliculasDelPDF(await bytes(CINE.cinemacenter));
+    return cartel && cartel.hasta >= hoyISO && cartel.desde <= diaDe(hoyISO, 2).iso ? cartel.peliculas : [];
   };
+  const [notas, ...carteleras] = await Promise.allSettled([deLaGaceta(), deCinemacenter(), texto(CINE.sunstar).then(peliculasDeSunstar)]);
+  if (notas.status !== 'fulfilled') return [];
+  const porTitulo = new Map();
+  for (const p of logrados(carteleras).flat()) {
+    // La misma película, escrita distinto en cada cine: queda la que tiene los dos puntos
+    const anterior = porTitulo.get(claveDe(p));
+    if (!anterior || (!anterior.includes(':') && p.includes(':'))) porTitulo.set(claveDe(p), p);
+  }
+  return [...porTitulo.values()].filter((p) => seEstreno(p, notas.value));
 }
