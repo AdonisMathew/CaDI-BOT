@@ -236,7 +236,7 @@ Como mucho una por día en cada grupo, y nunca de noche. Para activarlas:
 1. En el `.env`, poné en `INTERVENCIONES_GRUPOS` el id del grupo (sale de
    <http://localhost:3001/grupos>) y en `INTERVENCIONES_ENSAYO` el de un grupo
    de prueba. Mientras haya ensayo, nada llega al grupo real.
-2. Para la agenda, cargá también `TAVILY_API_KEY`. Reiniciá el bridge.
+2. Reiniciá el bridge.
 3. Importá `workflow-intervenciones.json`, elegí la credencial de Groq en
    **Groq (intervenciones)** y activalo. Pregunta cada hora, a los 30 minutos,
    para no pisarse con el resumen diario.
@@ -248,7 +248,8 @@ Cómo evita inventar planes ([`agenda.js`](./agenda.js)): el modelo elige y
 acorta, pero cada plan cita un párrafo de la nota, y el bridge comprueba que el
 día, la hora, el nombre y el lugar estén en ese párrafo. Lo que no coincide se
 descarta, y con menos de 2 planes no manda nada. Las notas de otra semana se
-descartan por la fecha ("viernes 19" tiene que ser viernes de verdad).
+descartan por la fecha ("viernes 19" tiene que ser viernes de verdad). El bridge
+lee directo las secciones de los diarios (`SECCIONES`), sin clave ni créditos.
 
 En la descripción, los cumpleaños van debajo de un título que diga "cumple", uno
 por renglón: `Vale 3/3`, `3 de marzo - Vale` o agrupados por mes.

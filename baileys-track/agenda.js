@@ -10,11 +10,11 @@ import { normalizar, recortar } from './memoria.js';
 const SEMANA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 'sabado'];
 const NOMBRES = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-export const FUENTES = ['lagaceta.com.ar', 'contextotucuman.com'];
 
 const MENCION_DE_DIA = new RegExp(`\\b(${SEMANA.join('|')})s?\\b(?:\\s+(\\d{1,2})\\b(?!\\s*hs?\\b|[.:]\\d)(?:\\s+de\\s+(${MESES.join('|')}))?)?`, 'g');
 const TODO_EL_FINDE = /\btodo el (?:finde|fin de semana)\b|\btodos los dias\b/;
-const CON_HORA = /\b(?:a|desde|hasta) las? \d{1,2}\b|\b\d{1,2}(?:[.:]\d{2})? ?hs?\b/;
+// "a las 22", "para las 9", "21.30 h", "de 19 a 23", "desde la medianoche"
+const CON_HORA = /\b(?:a|de|desde|hasta|para|sobre) las? \d{1,2}\b|\b\d{1,2}(?:[.:]\d{2})? ?hs?\b|\b(?:de|entre) \d{1,2}(?:[.:]\d{2})? (?:a|y) \d{1,2}\b(?! (?:de|anos|personas|grados))|\bmedianoche\b|\bmediodia\b/;
 
 /** Día { iso, semana, dia, mes } de una fecha "2026-12-18" más n días */
 export function diaDe(iso, n = 0) {
@@ -88,7 +88,7 @@ export function parrafosDeNota({ texto, publicada = null }, ventana) {
     const suyos = dias.length ? dias : ajenos ? [] : delTitulo;
     if (!suyos.length || vistos.has(n)) continue;
     vistos.add(n);
-    salida.push({ dias: suyos, texto: recortar(linea, 420) });
+    salida.push({ dias: suyos, texto: recortar(linea, 480) });
   }
   return confirmada ? salida : [];
 }
@@ -186,29 +186,60 @@ export function mensajeAgenda(respuesta, parrafos, opciones) {
   for (const p of planes) {
     if (p.dia !== dia) lineas.push('', `*${nombreDeDia(p.dia)}*`);
     dia = p.dia;
-    lineas.push(`• ${[p.nombre, p.cuando && `${p.cuando} h`, p.lugar].filter(Boolean).join(', ')}${p.gratis ? ' (gratis)' : ''}`);
+    lineas.push(`• ${[p.nombre, /\d$/.test(p.cuando) ? `${p.cuando} h` : p.cuando, p.lugar].filter(Boolean).join(', ')}${p.gratis ? ' (gratis)' : ''}`);
   }
   lineas.push('', 'Confirmen el horario antes de salir:', ...[...new Set(planes.map((p) => p.url).filter(Boolean))].slice(0, 3));
   return lineas.join('\n');
 }
 
-/** Busca las notas de la semana (Tavily: 1 crédito por búsqueda) */
-export async function buscarNotas({ clave, ventana, pedir = fetch }) {
-  const [d, h] = [ventana[0], ventana.at(-1)];
-  const r = await pedir('https://api.tavily.com/search', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${clave}` },
-    body: JSON.stringify({
-      query: `qué hacer este fin de semana en Tucumán ${d.dia} al ${h.dia} de ${MESES[h.mes - 1]} recitales ferias actividades`,
-      topic: 'news',
-      time_range: 'week',
-      max_results: 6,
-      include_domains: FUENTES,
-      include_raw_content: 'markdown',
-    }),
-    signal: AbortSignal.timeout(30000),
-  });
-  if (!r.ok) throw new Error(`Tavily respondió HTTP ${r.status}${r.status === 401 ? ': revisá TAVILY_API_KEY en el .env' : ''}`);
-  const { results = [] } = await r.json();
-  return results.map((x) => ({ url: x.url, publicada: x.published_date || null, texto: x.raw_content || x.content || '' }));
+// ---------- Las notas ----------
+
+// Páginas donde los diarios listan las notas de salidas. Las dos permiten leerlas (robots.txt)
+export const SECCIONES = [
+  'https://www.lagaceta.com.ar/tags/2399/guia-para-salir',
+  'https://www.lagaceta.com.ar/tags/294974/agenda-cultural',
+  'https://www.lagaceta.com.ar/tags/701/ente-tucuman-turismo',
+  'https://www.contextotucuman.com/',
+];
+const DE_SALIDAS = /que-hacer|qu-hacer|que-se-puede|fin-de-semana|fin-semana|finde|agenda|para-salir|programacion|propuestas/;
+const DEL_CLIMA = /alerta|calor|tormenta|lluvia|temperatura|pronostic|clima|tiempo/;
+
+/** Los enlaces a notas de salidas que hay en una página, de la más nueva a la más vieja */
+export function enlacesDeSalidas(html, pagina, maximo = 4) {
+  const notas = new Map();
+  for (const [, href] of String(html).matchAll(/href="([^"#?]*\/nota\/\d+\/[^"#?]*)"/g)) {
+    const id = Number(/\/nota\/(\d+)\//.exec(href)[1]);
+    const titulo = href.split('/').at(-1);
+    if (DE_SALIDAS.test(titulo) && !DEL_CLIMA.test(titulo)) notas.set(id, new URL(href, pagina).href);
+  }
+  return [...notas].sort((x, y) => y[0] - x[0]).slice(0, maximo).map(([, url]) => url);
+}
+
+const ENTIDADES = { nbsp: ' ', amp: '&', quot: '"', lt: '<', gt: '>', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', uuml: 'ü', ntilde: 'ñ', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', ndash: '–', mdash: '—', deg: '°', ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', iexcl: '¡', iquest: '¿', hellip: '…' };
+
+/** De una página a { texto, publicada }: un renglón por párrafo y la fecha que declara el diario */
+export function notaDeHtml(html) {
+  const h = String(html);
+  const publicada = /article:published_time"\s+content="([^"]+)"/.exec(h)?.[1] || /"datePublished"\s*:\s*"([^"]+)"/.exec(h)?.[1] || null;
+  const texto = h
+    .replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(?:br|\/p|\/li|\/h\d|\/div|\/tr)\b[^>]*>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&#(x?)([0-9a-f]+);/gi, (m, hex, cod) => { const c = parseInt(cod, hex ? 16 : 10); return c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : ''; })
+    .replace(/&(\w+);/g, (m, e) => ENTIDADES[e] ?? ' ');
+  return { texto, publicada };
+}
+
+/** Lee las secciones y abre las notas de salidas más nuevas. Si un diario no anda, sigue con el otro. */
+export async function buscarNotas({ pedir = fetch, secciones = SECCIONES, maximo = 8 } = {}) {
+  const leer = async (url) => {
+    const r = await pedir(url, { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.text();
+  };
+  const paginas = await Promise.allSettled(secciones.map(leer));
+  if (paginas.every((p) => p.status === 'rejected')) throw new Error(`no se pudo leer ningún diario (${paginas[0].reason.message})`);
+  const urls = [...new Set(paginas.flatMap((p, i) => (p.status === 'fulfilled' ? enlacesDeSalidas(p.value, secciones[i]) : [])))].slice(0, maximo);
+  const notas = await Promise.allSettled(urls.map(async (url) => ({ url, ...notaDeHtml(await leer(url)) })));
+  return notas.filter((n) => n.status === 'fulfilled').map((n) => n.value);
 }

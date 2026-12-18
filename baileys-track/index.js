@@ -115,7 +115,6 @@ const TOKENS_DESCRIPCION = 550; // la descripción del grupo, cuando hace falta
 // mandaría a esos grupos va ahí en su lugar (ver intervenciones.js)
 const INTERVENCIONES_GRUPOS = listaDeJids(process.env.INTERVENCIONES_GRUPOS).filter((j) => j.endsWith('@g.us'));
 const INTERVENCIONES_ENSAYO = listaDeJids(process.env.INTERVENCIONES_ENSAYO).find((j) => j.endsWith('@g.us')) || null;
-const TAVILY_API_KEY = (process.env.TAVILY_API_KEY || '').trim();
 const turnos = crearTurnos({ tokensPorMinuto: num(process.env.GROQ_TOKENS_POR_MINUTO, 8000) });
 const RESUMEN_MAX_CARACTERES = num(process.env.RESUMEN_MAX_CARACTERES, 12000); // por pedido a Groq
 const MEMORIA_DIAS = num(process.env.MEMORIA_DIAS, 0); // 0 = no borrar nunca
@@ -1407,7 +1406,7 @@ app.post('/memoria/resumen', (req, res) => {
 // ---------- Intervenciones: CaDI habla sin que la llamen (workflow "CaDI - Intervenciones") ----------
 
 const porMandar = new Map(); // id -> lo que se le pidió al modelo y todavía no volvió
-const intentosDeAgenda = new Map(); // "chat|domingo" -> búsquedas hechas
+const intentosDeAgenda = new Map(); // "chat|domingo" -> veces que se leyeron los diarios
 const MAX_INTENTOS_AGENDA = 3;
 
 async function datosDelGrupo(chat) {
@@ -1429,9 +1428,9 @@ async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado 
   }
   const cuenta = `${chat}|${toca.clave}`;
   const intentos = intentosDeAgenda.get(cuenta) || 0;
-  if (!ensayo && intentos >= MAX_INTENTOS_AGENDA) return null; // no gastar más búsquedas por este finde
+  if (!ensayo && intentos >= MAX_INTENTOS_AGENDA) return null; // este finde no hay notas que sirvan
   intentosDeAgenda.set(cuenta, intentos + 1);
-  const notas = await buscarNotas({ clave: TAVILY_API_KEY, ventana: toca.ventana });
+  const notas = await buscarNotas();
   const parrafos = juntarParrafos(notas, toca.ventana);
   logger.info({ notas: notas.length, parrafos: parrafos.length }, '🗞️ Agenda del finde: notas leídas');
   if (parrafos.length < 2) return null;
@@ -1454,8 +1453,7 @@ app.get('/intervenciones/pendientes', requiereWhatsApp, async (req, res) => {
       const { cumples } = await datosDelGrupo(chat);
       const prefijo = ensayo ? 'ensayo-' : '';
       const hechas = memoria.intervenciones(chat).filter((h) => h.tipo.startsWith('ensayo-') === ensayo).map((h) => ({ ...h, tipo: h.tipo.slice(prefijo.length) }));
-      const toca = forzar ? paraEnsayar(forzar, { hoyISO, cumples }) : queToca({ hoyISO, hora, cumples, hechas, conAgenda: !!TAVILY_API_KEY });
-      if (toca?.tipo === 'agenda' && !TAVILY_API_KEY) return noHecho(res, 'falta TAVILY_API_KEY en el .env.', { pendientes });
+      const toca = forzar ? paraEnsayar(forzar, { hoyISO, cumples }) : queToca({ hoyISO, hora, cumples, hechas });
       const pedido = toca && (await prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado: !!forzar }));
       if (pedido) {
         pendientes.push(pedido);
@@ -1515,7 +1513,7 @@ app.get('/intervenciones/estado', requiereWhatsApp, async (req, res) => {
         hechas: memoria.intervenciones(chat),
       });
     }
-    res.json({ ensayo: !!INTERVENCIONES_ENSAYO, agenda: !!TAVILY_API_KEY, grupos });
+    res.json({ ensayo: !!INTERVENCIONES_ENSAYO, grupos });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

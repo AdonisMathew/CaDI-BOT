@@ -27,7 +27,7 @@ const enVentanaDeAgenda = (semana, hora) => (semana === 4 && hora >= 17 && hora 
  * Qué toca ahora en un grupo: { tipo, clave, ... } o null.
  * hechas: [{ tipo, clave, fecha }] de los últimos días (fecha = día en que se mandó).
  */
-export function queToca({ hoyISO, hora, cumples = [], hechas = [], conAgenda = true }) {
+export function queToca({ hoyISO, hora, cumples = [], hechas = [] }) {
   if (hechas.some((h) => h.fecha === hoyISO)) return null; // una por día
   const hecha = (tipo, clave) => hechas.some((h) => h.tipo === tipo && h.clave === clave);
 
@@ -43,7 +43,7 @@ export function queToca({ hoyISO, hora, cumples = [], hechas = [], conAgenda = t
 
   const ventana = ventanaDelFinde(hoyISO);
   const domingo = ventana.at(-1).iso;
-  if (conAgenda && enVentanaDeAgenda(diaDe(hoyISO).semana, hora) && !hecha('agenda', domingo)) return { tipo: 'agenda', clave: domingo, ventana };
+  if (enVentanaDeAgenda(diaDe(hoyISO).semana, hora) && !hecha('agenda', domingo)) return { tipo: 'agenda', clave: domingo, ventana };
   return null;
 }
 

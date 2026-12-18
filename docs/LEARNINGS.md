@@ -485,3 +485,7 @@ Las notas viejas se filtran por el calendario: una agenda navideña del año pas
 habla del "viernes 19 de diciembre", y en 2026 el 19 es sábado.
 Mirar notas reales antes de programar cambió el diseño: las de septiembre venían
 en lista ("actividad | ciudad | hora | lugar") y las de diciembre, en prosa.
+La primera versión buscaba con Tavily. Con la clave puesta y el reinicio hecho,
+trajo la nota correcta de La Gaceta pero vacía, y de Contexto, noticias sin
+relación. Leer directo la sección "Guía para salir" encontró 11 planes del finde
+en un segundo, sin clave.

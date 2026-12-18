@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hablaDeLaDescripcion, leerCumples } from '../descripcion.js';
-import { buscarNotas, juntarParrafos, mensajeAgenda, parrafosDeNota, planesVerificados, promptAgenda, ventanaDelFinde } from '../agenda.js';
+import { buscarNotas, enlacesDeSalidas, juntarParrafos, mensajeAgenda, notaDeHtml, parrafosDeNota, planesVerificados, promptAgenda, ventanaDelFinde } from '../agenda.js';
 import { buscarIntegrante, mensajeCumple, paraEnsayar, queToca } from '../intervenciones.js';
 
 const cortos = (d) => leerCumples(d).map((c) => `${c.nombre} ${c.dia}/${c.mes}`);
@@ -72,7 +72,6 @@ test('la agenda sale una vez por finde, del jueves a la tarde al sábado a la si
   assert.equal(sin('2026-12-12', 15), null);
   assert.equal(sin('2026-12-13', 12), null); // domingo
   assert.equal(sin('2026-12-11', 12, [{ tipo: 'agenda', clave: '2026-12-13', fecha: '2026-12-10' }]), null);
-  assert.equal(queToca({ hoyISO: '2026-12-11', hora: 12, conAgenda: false }), null);
 });
 
 test('nunca manda dos cosas el mismo día', () => {
@@ -123,6 +122,16 @@ Taller de cerámica a las 18 en el Centro Cultural.`,
 test('separa los párrafos por día y descarta los de otra fecha', () => {
   const p = parrafosDeNota(NOTA, FINDE);
   assert.deepEqual(p.map((x) => x.dias.map((d) => d.slice(8)).join('+')), ['18', '18', '19+20', '20']);
+});
+
+test('reconoce las distintas formas de decir la hora', () => {
+  const hay = (t) => parrafosDeNota({ texto: `Sábado 19\n${t}` }, FINDE).length;
+  for (const t of ['De 19 a 23, feria de diseño en la Galería Roja', 'Un concierto previsto para las 20 en el Taller Azul', 'La banda toca desde la medianoche en el Bar Luna', 'Feria Gourmet | Tucumán | 20:00 h | Plaza Norte']) assert.equal(hay(t), 1, t);
+  for (const t of ['Un taller para chicos de 5 a 10 años en la plaza', 'La feria reúne a más de 60 emprendimientos de la zona']) assert.equal(hay(t), 0, t);
+  const p = [{ n: 1, dias: ['2026-12-19'], texto: 'La banda toca desde la medianoche en el Bar Luna' }, { n: 2, dias: ['2026-12-20'], texto: 'De 19 a 23, feria en la Galería Roja' }];
+  const m = mensajeAgenda(JSON.stringify({ planes: [{ n: 1, dia: 'sábado', nombre: 'La banda', hora: 'medianoche', lugar: 'Bar Luna' }, { n: 2, dia: 'domingo', nombre: 'Feria', hora: '19 a 23', lugar: 'Galería Roja' }] }), p, { hoyISO: '2026-12-18', hora: 12 });
+  assert.match(m, /La banda, medianoche, Bar Luna/);
+  assert.match(m, /Feria, 19 a 23 h, Galería Roja/);
 });
 
 test('no usa notas de otra semana', () => {
@@ -186,12 +195,25 @@ test('el pedido al modelo lleva los párrafos y respeta el máximo', () => {
   assert.equal(juntarParrafos([NOTA], FINDE, { maxCaracteres: 100 }).length, 1);
 });
 
-test('la búsqueda manda la clave en el encabezado y explica si está mal', async () => {
-  let visto;
-  const pedir = async (url, op) => { visto = { url, ...op, body: JSON.parse(op.body) }; return { ok: true, json: async () => ({ results: [{ url: 'u', raw_content: 't', published_date: 'p' }] }) }; };
-  assert.deepEqual(await buscarNotas({ clave: 'clave-de-prueba', ventana: FINDE, pedir }), [{ url: 'u', publicada: 'p', texto: 't' }]);
-  assert.equal(visto.headers.Authorization, 'Bearer clave-de-prueba');
-  assert.ok(!JSON.stringify(visto.body).includes('clave-de-prueba'));
-  assert.match(visto.body.query, /18 al 20 de diciembre/);
-  await assert.rejects(buscarNotas({ clave: 'x', ventana: FINDE, pedir: async () => ({ ok: false, status: 401 }) }), /TAVILY_API_KEY/);
+test('elige las notas de salidas más nuevas y saltea las del clima', () => {
+  const html = ['10/cultura/que-hacer-este-fin-semana.html', '30/sociedad/agenda-cultural.html', '20/sociedad/alerta-calor-fin-semana.html', '40/politica/otra-cosa.html', '30/sociedad/agenda-cultural.html?x=1']
+    .map((n) => `<a href="/nota/${n}">x</a>`).join('');
+  assert.deepEqual(enlacesDeSalidas(html, 'https://diario.example/tags/1'), ['https://diario.example/nota/30/sociedad/agenda-cultural.html', 'https://diario.example/nota/10/cultura/que-hacer-este-fin-semana.html']);
+});
+
+test('saca el texto y la fecha de la página de un diario', () => {
+  const n = notaDeHtml('<meta property="article:published_time" content="2026-12-17T14:13:01-03:00"/><script>a < b</script><h2>S&aacute;bado 19</h2><p>Feria <b>libre</b>,&nbsp;a las 20&#8230;</p>');
+  assert.equal(n.publicada, '2026-12-17T14:13:01-03:00');
+  assert.deepEqual(n.texto.trim().split('\n'), ['Sábado 19', 'Feria libre, a las 20…']);
+});
+
+test('si un diario no anda, usa el otro; si no anda ninguno, avisa', async () => {
+  const web = {
+    'https://uno.example/': '<a href="/nota/5/x/que-hacer-finde.html">x</a><a href="/nota/6/x/agenda-rota.html">x</a>',
+    'https://uno.example/nota/5/x/que-hacer-finde.html': '"datePublished": "2026-12-17"<p>Hola</p>',
+  };
+  const pedir = async (url) => (web[url] ? { ok: true, text: async () => web[url] } : { ok: false, status: 500 });
+  const notas = await buscarNotas({ pedir, secciones: ['https://uno.example/', 'https://dos.example/'] });
+  assert.deepEqual(notas.map((x) => [x.url, x.publicada]), [['https://uno.example/nota/5/x/que-hacer-finde.html', '2026-12-17']]);
+  await assert.rejects(buscarNotas({ pedir, secciones: ['https://dos.example/'] }), /ningún diario.*500/);
 });
