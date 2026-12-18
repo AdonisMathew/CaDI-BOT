@@ -499,3 +499,6 @@ aparecen. Como dicen "hoy", o no dicen el día, se toma la fecha de la nota, sal
 que nombre otro día. Por eso la agenda pasó del jueves al viernes.
 Al sumar fuentes, los 20 eventos del viernes tapaban los del domingo: ahora entra
 uno de cada día por vuelta.
+Una misma oración puede juntar dos bares ("una banda en uno a las 22.30, mientras
+que otra toca en el otro"): comprobar contra el párrafo entero dejaba pasar la
+banda de al lado. Para los lugares del grupo se mira solo su parte de la oración.

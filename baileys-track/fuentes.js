@@ -106,6 +106,15 @@ export const LISTADOS = [
   { url: 'https://elevenflow.app/recitales-en-tucuman-este-fin-de-semana', eventos: eventosElevenflow },
 ];
 
+// Para el aviso de entre semana alcanza con lo de hoy
+export const PARA_HOY = {
+  secciones: [{ ...SECCIONES[0], maximo: 12 }],
+  listados: [
+    { url: 'https://agenda.eltucumano.com/hoy', eventos: eventosElTucumano },
+    { url: 'https://elevenflow.app/recitales-en-tucuman', eventos: eventosElevenflow },
+  ],
+};
+
 // ---------- Leer todo ----------
 
 const abrir = async (pedir, url) => {

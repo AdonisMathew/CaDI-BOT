@@ -5,6 +5,8 @@
 //   - agenda: una vez por semana manda planes para el finde. Desde el viernes a las 10
 //     hasta el sábado a las 15, cuando la compu esté prendida. El jueves no: los bares
 //     de cada noche recién salen en el diario de ese día.
+//   - aviso: de lunes a jueves, de 11 a 21, si hay algo hoy en los lugares del grupo
+//     (LUGARES, en agenda.js). Si no hay nada, no dice nada.
 //
 // Como mucho una por día en cada grupo, nunca de noche. n8n pregunta cada hora (workflow
 // "CaDI - Intervenciones") y acá se decide si toca algo.
@@ -45,15 +47,19 @@ export function queToca({ hoyISO, hora, cumples = [], hechas = [] }) {
   const ventana = ventanaDelFinde(hoyISO);
   const domingo = ventana.at(-1).iso;
   if (enVentanaDeAgenda(diaDe(hoyISO).semana, hora) && !hecha('agenda', domingo)) return { tipo: 'agenda', clave: domingo, ventana };
+
+  const hoy = diaDe(hoyISO);
+  if (hoy.semana >= 1 && hoy.semana <= 4 && hora >= 11 && hora < 21) return { tipo: 'aviso', clave: hoyISO, ventana: [hoy] };
   return null;
 }
 
-/** Para el ensayo: el próximo cumple de la lista, o la agenda de este finde, sin mirar la hora */
+/** Para el ensayo: el próximo cumple de la lista, la agenda de este finde o el aviso de hoy, sin mirar la hora */
 export function paraEnsayar(tipo, { hoyISO, cumples = [] }) {
   if (tipo === 'agenda') {
     const ventana = ventanaDelFinde(hoyISO);
     return { tipo, clave: ventana.at(-1).iso, ventana };
   }
+  if (tipo === 'aviso') return { tipo, clave: hoyISO, ventana: [diaDe(hoyISO)] };
   for (let n = 0; tipo === 'cumple' && n < 366; n++) {
     const { iso } = diaDe(hoyISO, n);
     const quienes = cumplenEl(cumples, iso);

@@ -231,6 +231,8 @@ lo podés correr en el momento, sin esperar a la hora siguiente.
   sábado a las 15, manda de 2 a 7 planes con su enlace y los estrenos de cine.
   No sale el jueves porque los bares de cada noche recién aparecen en el diario
   de ese día.
+- **Aviso de entre semana:** de lunes a jueves, de 11 a 21, solo si hay algo ese
+  día en los lugares del grupo (`LUGARES`). Si no hay nada, no manda nada.
 
 Como mucho una por día en cada grupo, y nunca de noche. Para activarlas:
 
@@ -249,7 +251,8 @@ Cómo evita inventar planes ([`agenda.js`](./agenda.js)): el modelo elige y
 acorta, y el bridge busca en las notas el párrafo que respalda cada plan: el día,
 la hora, el nombre y el lugar tienen que estar todos ahí. Lo que no coincide se
 descarta, y con menos de 2 planes no manda nada. Las notas de otra semana se
-descartan por la fecha ("viernes 19" tiene que ser viernes de verdad). 
+descartan por la fecha ("viernes 19" tiene que ser viernes de verdad).
+Si una nota junta varios lugares, vale solo la parte que habla del que se nombra.
 
 De dónde saca los datos ([`fuentes.js`](./fuentes.js)), sin clave ni créditos:
 

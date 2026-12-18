@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hablaDeLaDescripcion, leerCumples } from '../descripcion.js';
 import zlib from 'node:zlib';
-import { juntarParrafos, mensajeAgenda, parrafosDeNota, planesVerificados, promptAgenda, ventanaDelFinde } from '../agenda.js';
+import { diaDe, juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, parrafosDeNota, planesVerificados, promptAgenda, promptAviso, ventanaDelFinde } from '../agenda.js';
 import { buscarCine, buscarNotas, CINE, enlacesDeSalidas, eventosDeTeatro, eventosElevenflow, eventosElTucumano, notaDeHtml, peliculasDelPDF, proximosEstrenos } from '../fuentes.js';
 import { buscarIntegrante, mensajeCumple, paraEnsayar, queToca } from '../intervenciones.js';
 
@@ -60,15 +60,14 @@ test('si la compu estuvo apagada, saluda tarde hasta las 14 del día siguiente',
 
 test('el 29 de febrero se festeja el 28 si el año no es bisiesto', () => {
   assert.equal(toca('2027-02-28', 12).nombres[0], 'Beto');
-  assert.equal(toca('2028-02-28', 12), null);
+  assert.notEqual(toca('2028-02-28', 12)?.tipo, 'cumple');
   assert.equal(toca('2028-02-29', 12).nombres[0], 'Beto');
 });
 
 test('la agenda sale una vez por finde, del viernes a la mañana al sábado a la siesta', () => {
   const sin = (hoyISO, hora, hechas) => queToca({ hoyISO, hora, hechas })?.tipo ?? null;
-  assert.equal(sin('2026-12-09', 18), null); // miércoles
-  assert.equal(sin('2026-12-10', 16), null);
-  assert.equal(sin('2026-12-10', 17), null); // jueves: todavía no se sabe qué toca en los bares
+  assert.equal(sin('2026-12-09', 18), 'aviso'); // miércoles
+  assert.equal(sin('2026-12-10', 17), 'aviso'); // jueves: todavía no se sabe qué toca en los bares
   assert.equal(sin('2026-12-11', 23), null);
   assert.equal(sin('2026-12-12', 14), 'agenda'); // sábado
   assert.equal(sin('2026-12-12', 15), null);
@@ -292,4 +291,48 @@ test('reparte los párrafos entre los días y deja afuera la televisión', () =>
   assert.equal(p[1].dias[0], '2026-12-20');
   assert.ok(p.every((x) => !/El Trece/.test(x.texto)));
   assert.match(promptAgenda(p, { hoyISO: '2026-12-18', hora: 20 }), /Ahora es viernes 18 a las 20: no pongas nada que ya haya empezado/);
+});
+
+// ---------- El aviso de entre semana ----------
+
+test('el aviso es de lunes a jueves, de 11 a 21, y cede ante un cumpleaños', () => {
+  const que = (hoyISO, hora, hechas) => queToca({ hoyISO, hora, hechas })?.tipo ?? null;
+  assert.deepEqual(['2026-12-13', '2026-12-14', '2026-12-17'].map((d) => que(d, 12)), [null, 'aviso', 'aviso']);
+  assert.deepEqual([10, 11, 20, 21].map((h) => que('2026-12-15', h)), [null, 'aviso', 'aviso', null]);
+  assert.equal(que('2026-12-15', 12, [{ tipo: 'aviso', clave: '2026-12-15', fecha: '2026-12-15' }]), null);
+  assert.equal(paraEnsayar('aviso', { hoyISO: '2026-12-15' }).clave, '2026-12-15');
+});
+
+const MARTES = diaDe('2026-12-15');
+const avisar = (texto, planes, hora = 12) => {
+  const p = parrafosDeLugares([{ url: 'https://diario.example/7', publicada: '2026-12-15T00:00:00-03:00', texto }], MARTES);
+  return mensajeAviso(JSON.stringify({ entrada: 'Hay algo para hoy, gente', planes }), p, { hora });
+};
+const DOS_BARES = 'Entre los músicos, Ana toca a las 21 en el Bar Norte, con entrada libre. A su vez, Arde Luna hará su tributo en Mirador (Calle Uno) desde las 22.30, mientras que después de la medianoche se presentará Izquierda Cero con temas propios en José Cuervo (Calle Tres 352).';
+const DOS_PELIS = 'Dos películas con entrada libre y gratuita se proyectarán esta noche, ambas desde las 20. En la Sociedad del Centro (Calle Dos 575), dentro del ciclo Zap Cine, se proyectará “Ternura”, una historia de amor. En simultáneo, en el Espacio Sur, se verá “Mozart”, de otro director.';
+
+test('el aviso no mezcla lo de un lugar con lo de al lado', () => {
+  const cuervo = (x) => ({ sitio: 'José Cuervo', nombre: 'Izquierda Cero', hora: 'después de la medianoche', lugar: 'José Cuervo', ...x });
+  assert.equal(avisar(DOS_BARES, [cuervo()]), 'Hay algo para hoy, gente\n\n• *José Cuervo:* Izquierda Cero, después de la medianoche\n\nConfirmen el horario antes de salir:\nhttps://diario.example/7');
+  assert.equal(avisar(DOS_BARES, [cuervo({ nombre: 'Arde Luna' })]), null); // la banda del otro bar
+  assert.equal(avisar(DOS_BARES, [cuervo({ hora: '22.30' })]), null); // la hora del otro bar
+  assert.equal(avisar(DOS_BARES, [{ sitio: 'Bar Norte', nombre: 'Ana', hora: '21', lugar: 'Bar Norte' }]), null); // no es del grupo
+  const zap = (x) => ({ sitio: 'Zap Cine', nombre: 'Ternura', hora: '20', lugar: 'Sociedad del Centro', ...x });
+  assert.match(avisar(DOS_PELIS, [zap()]), /• \*Zap Cine:\* Ternura, 20 h, Sociedad del Centro/);
+  assert.equal(avisar(DOS_PELIS, [zap({ nombre: 'Mozart' })]), null);
+  assert.equal(avisar(DOS_PELIS, [zap()], 20), null); // ya empezó
+  // la agenda del finde usa el mismo control
+  const viernes = [{ dias: ['2026-12-18'], texto: DOS_BARES }];
+  const plan = (nombre) => planesVerificados(JSON.stringify({ planes: [{ dia: 'viernes', nombre, hora: '', lugar: 'José Cuervo' }] }), viernes, { hoyISO: '2026-12-18', hora: 12 }).planes;
+  assert.deepEqual([plan('Izquierda Cero').length, plan('Arde Luna').length], [1, 0]);
+  assert.equal(plan('Izquierda Cero')[0].gratis, false); // gratis es lo de Ana
+});
+
+test('sin nada en los lugares del grupo, o con una nota vieja, no hay aviso', () => {
+  assert.deepEqual(parrafosDeLugares([{ publicada: '2026-12-15T00:00:00-03:00', texto: 'Hoy a las 21 toca Ana en el Bar Norte, con entrada libre' }], MARTES), []);
+  assert.deepEqual(parrafosDeLugares([{ publicada: '2026-12-10T00:00:00-03:00', texto: 'El martes a las 21 tocó Ana en José Cuervo, a sala llena' }], MARTES), []);
+  const sinNombre = 'La película se verá esta noche, desde las 19.30, en la Sociedad del Centro (Calle Dos 575) y con entrada libre. Organiza Zap Cine.';
+  assert.match(avisar(sinNombre, [{ sitio: 'Zap Cine', nombre: 'Zap Cine', hora: '19.30', lugar: 'Sociedad del Centro' }]), /• \*Zap Cine:\* 19\.30 h, Sociedad del Centro \(gratis\)/);
+  const p = parrafosDeLugares([{ publicada: '2026-12-15T00:00:00-03:00', texto: DOS_PELIS }], MARTES);
+  assert.match(promptAviso(p, { hoyISO: '2026-12-15', hora: 12 }), /hoy, martes 15\. .*: Zap Cine\. /);
 });

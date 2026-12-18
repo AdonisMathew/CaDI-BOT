@@ -1,4 +1,4 @@
-// CaDI - Agenda del finde
+// CaDI - Agenda del finde y avisos de entre semana
 //
 // Saca planes reales de los diarios y las agendas de Tucumán (los lee fuentes.js). El modelo elige y acorta, pero no es la fuente de ningún dato: acá se busca el
 // párrafo que respalda cada plan, y el día, la hora, el nombre y el lugar tienen que estar
@@ -79,9 +79,10 @@ const limpiarLinea = (l) =>
     .trim();
 
 // Un párrafo largo, en partes de oraciones enteras: las notas de bares juntan seis en uno
-function enPartes(linea, maximo = 480) {
+const oraciones = (t) => t.split(/(?<=[.!?”"])\s+(?=[A-ZÁÉÍÓÚÑ¿¡“"])/);
+function enPartes(linea, maximo) {
   const partes = [''];
-  for (const oracion of linea.split(/(?<=[.!?”"])\s+(?=[A-ZÁÉÍÓÚÑ¿¡“"])/)) {
+  for (const oracion of oraciones(linea)) {
     if (partes.at(-1) && partes.at(-1).length + oracion.length >= maximo) partes.push('');
     partes.push(`${partes.pop()} ${oracion}`.trim());
   }
@@ -92,7 +93,7 @@ function enPartes(linea, maximo = 480) {
  * Los párrafos de una nota que hablan de algo con horario en los días de la ventana.
  * Devuelve [] si la nota es de otra semana.
  */
-export function parrafosDeNota({ texto, publicada = null }, ventana) {
+export function parrafosDeNota({ texto, publicada = null }, ventana, { maximo = 480 } = {}) {
   const lunes = diaDe(ventana.at(-1).iso, -6).iso;
   const ms = publicada ? Date.parse(publicada) : NaN;
   const fechaNota = Number.isNaN(ms) ? null : new Date(ms - 3 * 3600e3).toISOString().slice(0, 10); // hora argentina
@@ -122,7 +123,7 @@ export function parrafosDeNota({ texto, publicada = null }, ventana) {
     const suyos = dias.length ? dias : ajenos ? [] : delTitulo;
     if (!suyos.length || vistos.has(n)) continue;
     vistos.add(n);
-    for (const parte of enPartes(linea)) {
+    for (const parte of enPartes(linea, maximo)) {
       const p = normalizar(parte);
       if (!CON_HORA.test(p) || DE_TELE.test(p)) continue;
       const propios = diasQueNombra(p, ventana, fechaNota).dias;
@@ -159,6 +160,15 @@ export function juntarParrafos(notas, ventana, { maxCaracteres = 7000 } = {}) {
     }
   }
   return salida;
+}
+
+/** Lo que dicen las notas sobre los lugares del grupo en un solo día, para el aviso de entre semana */
+export function parrafosDeLugares(notas, dia) {
+  const recientes = notas.filter((n) => !n.publicada || n.publicada.slice(0, 10) >= diaDe(dia.iso, -1).iso);
+  return recientes
+    .flatMap((nota) => parrafosDeNota(nota, [dia], { maximo: 1600 }).map((p) => ({ ...p, url: nota.url, favorito: lugarDelGrupo(p.texto) })))
+    .filter((p) => p.favorito)
+    .slice(0, 4);
 }
 
 const nombreDeDia = (iso) => `${NOMBRES[diaDe(iso).semana]} ${diaDe(iso).dia}`;
@@ -205,11 +215,36 @@ function loDice(parrafoNormal, dato) {
   return palabras.filter((p) => parrafoNormal.includes(p)).length >= palabras.length * 0.75;
 }
 
+// Lo que un párrafo dice de un lugar. Una oración puede juntar dos bares ("Luna toca en A a
+// las 22, mientras que Sol toca en B"): vale solo la parte de B.
+function tramoDelLugar(texto, re) {
+  const tramos = oraciones(texto).flatMap((o) => o.split(/;\s+|,?\s+mientras que\s+/));
+  const i = tramos.findIndex((t) => re.test(normalizar(t)));
+  if (i < 0) return null;
+  return normalizar(i && tramos[i].length < 60 ? `${tramos[i - 1]} ${tramos[i]}` : tramos[i]); // "Organiza Zap Cine."
+}
+
+// ¿El párrafo respalda este plan en ese lugar? La hora puede estar en otra oración ("ambas a las 20")
+function respaldaEnLugar(texto, re, { nombre, cuando, lugar }) {
+  const tramo = tramoDelLugar(texto, re);
+  return !!tramo && loDice(tramo, nombre) && loDice(tramo, lugar) && loDice(CON_HORA.test(tramo) ? tramo : normalizar(texto), cuando);
+}
+
+const ES_GRATIS = /gratis|gratuit|entrada libre/;
+const HORAS = new RegExp(CON_HORA.source, 'g');
+// "Gratis" vale si el párrafo habla de un solo evento; si junta varios, en la oración del plan
+function esGratis(texto, nombre) {
+  if ((normalizar(texto).match(HORAS) || []).length <= 1) return ES_GRATIS.test(normalizar(texto));
+  return oraciones(texto).some((o) => ES_GRATIS.test(normalizar(o)) && loDice(normalizar(o), nombre));
+}
+
 // El párrafo que respalda todo el plan: { parrafo, dia }, o null
 function respaldo(parrafos, { dia, nombre, cuando, lugar }) {
   const n = normalizar(nombre);
   const conPalabras = (n.match(/[a-z]{4,}/g) || []).some((p) => !INOFENSIVAS.has(p));
+  const [, reLugar] = LUGARES.find(([sitio]) => `${n} ${normalizar(lugar)}`.includes(normalizar(sitio))) || [];
   for (const parrafo of parrafos) {
+    if (reLugar && !respaldaEnLugar(parrafo.texto, reLugar, { nombre, cuando, lugar })) continue;
     const iso = parrafo.dias.find((d) => normalizar(dia).startsWith(SEMANA[diaDe(d).semana]));
     const texto = normalizar(parrafo.texto);
     // Un nombre sin palabras largas ("DJ Z") tiene que estar escrito igual
@@ -226,6 +261,17 @@ function mismoLugar(a, b) {
   return (x.match(/[a-z]{4,}/g) || []).some((p) => !GENERICAS.has(p) && y.includes(p)) || (/teatro san martin/.test(x) && /teatro san martin/.test(y));
 }
 
+const limpiarHora = (h) => recortar(h, 40).replace(/\s*(?:hs?|horas)\.?$/i, '').replace(/(\d)[.:]00\b/g, '$1');
+const conH = (cuando) => (/\d$/.test(cuando) ? `${cuando} h` : cuando);
+function empiezaA(cuando) {
+  const reloj = Number(/\d{1,2}/.exec(cuando)?.[0] ?? 24);
+  return reloj < 6 ? reloj + 24 : reloj; // "a la 1.30" es la madrugada de esa noche
+}
+function entradaDe(datos) {
+  const entrada = recortar(datos?.entrada, 160);
+  return entrada.length >= 10 && !/[\d@¡!]|http/i.test(entrada) ? entrada : null;
+}
+
 /** Los planes del modelo que de verdad están en las notas, en orden */
 export function planesVerificados(respuesta, parrafos, { hoyISO, hora = 0, maximo = 7 } = {}) {
   const datos = leerJSON(respuesta);
@@ -234,23 +280,21 @@ export function planesVerificados(respuesta, parrafos, { hoyISO, hora = 0, maxim
   for (const p of Array.isArray(datos?.planes) ? datos.planes : []) {
     const nombre = recortar(p?.nombre, 90);
     if (nombre.length < 4) continue;
-    const cuando = recortar(p.hora, 40).replace(/\s*(?:hs?|horas)\.?$/i, '').replace(/(\d)[.:]00\b/g, '$1');
+    const cuando = limpiarHora(p.hora);
     const lugar = recortar(p.lugar, 80);
     const visto = respaldo(parrafos, { dia: p.dia, nombre, cuando, lugar });
     if (!visto) continue;
     const { parrafo, dia } = visto;
-    const reloj = Number(/\d{1,2}/.exec(cuando)?.[0] ?? 24);
-    const empieza = reloj < 6 ? reloj + 24 : reloj; // "a la 1.30" es la madrugada de esa noche
+    const empieza = empiezaA(cuando);
     if (dia === hoyISO && empieza <= hora) continue; // ya empezó
     const clave = normalizar(nombre);
     if (vistos.has(clave) || planes.some((x) => x.dia === dia && x.empieza === empieza && mismoLugar(x.lugar, lugar))) continue;
     vistos.add(clave);
-    planes.push({ dia, empieza, nombre, cuando, lugar, gratis: /gratis|gratuit|entrada libre/.test(normalizar(parrafo.texto)), url: parrafo.url });
+    planes.push({ dia, empieza, nombre, cuando, lugar, gratis: esGratis(parrafo.texto, nombre), url: parrafo.url });
   }
   planes.splice(maximo);
   planes.sort((a, b) => a.dia.localeCompare(b.dia) || a.empieza - b.empieza);
-  const entrada = recortar(datos?.entrada, 160);
-  return { planes, entrada: entrada.length >= 10 && !/[\d@¡!]|http/i.test(entrada) ? entrada : null };
+  return { planes, entrada: entradaDe(datos) };
 }
 
 const enLista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l.at(-1)}` : l[0]);
@@ -275,9 +319,50 @@ export function mensajeAgenda(respuesta, parrafos, opciones) {
   for (const p of planes) {
     if (p.dia !== dia) lineas.push('', `*${nombreDeDia(p.dia)}*`);
     dia = p.dia;
-    lineas.push(`• ${[p.nombre, /\d$/.test(p.cuando) ? `${p.cuando} h` : p.cuando, p.lugar].filter(Boolean).join(', ')}${p.gratis ? ' (gratis)' : ''}`);
+    lineas.push(`• ${[p.nombre, conH(p.cuando), p.lugar].filter(Boolean).join(', ')}${p.gratis ? ' (gratis)' : ''}`);
   }
   lineas.push(...lineasDeCine(opciones?.cine));
   lineas.push('', 'Confirmen el horario antes de salir:', ...[...new Set(planes.map((p) => p.url).filter(Boolean))].slice(0, 4));
   return lineas.join('\n');
+}
+
+// ---------- El aviso de entre semana ----------
+
+const ENTRADA_AVISO = 'Su directora encontró algo para hoy en un lugar conocido. De nada.';
+
+export function promptAviso(parrafos, { hoyISO, hora }) {
+  const sitios = [...new Set(parrafos.map((p) => p.favorito))];
+  return `Abajo hay párrafos de diarios de Tucumán de hoy, ${nombreDeDia(hoyISO).toLowerCase()}. Un grupo de amigos va siempre a estos lugares: ${sitios.join(', ')}. Sacá qué hay hoy en cada uno.
+
+Reglas:
+- Solo esos lugares. Los párrafos también nombran otros: ignoralos, y no mezcles sus bandas, películas ni horarios.
+- "sitio": uno de la lista, escrito igual. "nombre": la banda, la fiesta o la película, máximo 8 palabras; si no está claro, repetí el sitio.
+- "hora" y "lugar": copialos como están en el párrafo. No agregues ni completes nada.
+- Ahora son las ${hora}: no pongas nada que ya haya empezado.
+- "entrada": una frase tuya para presentar el aviso. Sos CaDI, la inteligencia artificial que dirige este grupo: rápida, un poco creída, con cariño y voseo. Sin números, sin signos de exclamación, sin frases de publicidad, sin nombrar el plan y sin burlarte de nadie. Por ejemplo: "${ENTRADA_AVISO}"
+
+Contestá solo con este JSON:
+{"entrada":"...","planes":[{"sitio":"${sitios[0]}","nombre":"...","hora":"...","lugar":"..."}]}
+
+Párrafos:
+${parrafos.map((p) => `- ${p.texto}`).join('\n')}`;
+}
+
+/** El aviso, o null si nada de lo que escribió el modelo está en las notas */
+export function mensajeAviso(respuesta, parrafos, { hora = 0 } = {}) {
+  const datos = leerJSON(respuesta);
+  const lineas = new Map();
+  for (const p of Array.isArray(datos?.planes) ? datos.planes : []) {
+    const [sitio, re] = LUGARES.find(([s]) => normalizar(s) === normalizar(p?.sitio).trim()) || [];
+    const plan = { nombre: recortar(p?.nombre, 90), cuando: limpiarHora(p?.hora), lugar: recortar(p?.lugar, 80) };
+    if (!sitio || lineas.has(sitio) || plan.nombre.length < 4 || !plan.cuando || empiezaA(plan.cuando) <= hora) continue;
+    const parrafo = parrafos.find((x) => respaldaEnLugar(x.texto, re, plan));
+    if (!parrafo) continue;
+    const propio = (t) => (normalizar(t).includes(normalizar(sitio)) ? '' : t); // no repetir "José Cuervo"
+    const detalle = [propio(plan.nombre), conH(plan.cuando), propio(plan.lugar)].filter(Boolean).join(', ');
+    lineas.set(sitio, { texto: `• *${sitio}:* ${detalle}${esGratis(parrafo.texto, plan.nombre) ? ' (gratis)' : ''}`, url: parrafo.url });
+  }
+  if (!lineas.size) return null;
+  const planes = [...lineas.values()];
+  return [entradaDe(datos) || ENTRADA_AVISO, '', ...planes.map((l) => l.texto), '', 'Confirmen el horario antes de salir:', ...new Set(planes.map((l) => l.url).filter(Boolean))].join('\n');
 }

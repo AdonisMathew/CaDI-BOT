@@ -56,8 +56,8 @@ import { aFormatoWhatsApp, sinDatosInternos } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
 import { crearTurnos } from './turnos.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
-import { juntarParrafos, mensajeAgenda, promptAgenda } from './agenda.js';
-import { buscarCine, buscarNotas } from './fuentes.js';
+import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
+import { buscarCine, buscarNotas, PARA_HOY } from './fuentes.js';
 import { buscarIntegrante, mensajeCumple, paraEnsayar, promptCumple, queToca } from './intervenciones.js';
 
 // =====================================================================
@@ -1407,7 +1407,7 @@ app.post('/memoria/resumen', (req, res) => {
 // ---------- Intervenciones: CaDI habla sin que la llamen (workflow "CaDI - Intervenciones") ----------
 
 const porMandar = new Map(); // id -> lo que se le pidió al modelo y todavía no volvió
-const intentosDeAgenda = new Map(); // "chat|domingo" -> veces que se leyeron los diarios
+const intentosDeAgenda = new Map(); // "chat|tipo|fecha" -> veces que se leyeron los diarios
 const MAX_INTENTOS_AGENDA = 3;
 
 async function datosDelGrupo(chat) {
@@ -1427,10 +1427,19 @@ async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado 
     porMandar.set(id, { ...base, nombres: toca.nombres, tarde: toca.tarde });
     return { id, tipo: toca.tipo, prompt: promptCumple(toca) };
   }
-  const cuenta = `${chat}|${toca.clave}`;
+  const cuenta = `${chat}|${toca.tipo}|${toca.clave}`;
   const intentos = intentosDeAgenda.get(cuenta) || 0;
-  if (!ensayo && intentos >= MAX_INTENTOS_AGENDA) return null; // este finde no hay notas que sirvan
+  // Ya se buscó y no hay nada que sirva. El ensayo de la agenda insiste; el aviso no, porque
+  // casi todos los días no hay nada.
+  if (!forzado && (!ensayo || toca.tipo === 'aviso') && intentos >= MAX_INTENTOS_AGENDA) return null;
   intentosDeAgenda.set(cuenta, intentos + 1);
+  if (toca.tipo === 'aviso') {
+    const parrafos = parrafosDeLugares(await buscarNotas(PARA_HOY), toca.ventana[0]);
+    logger.info({ parrafos: parrafos.length }, '🗞️ Aviso de hoy: notas leídas');
+    if (!parrafos.length) return null;
+    porMandar.set(id, { ...base, parrafos });
+    return { id, tipo: toca.tipo, prompt: promptAviso(parrafos, { hoyISO, hora }) };
+  }
   const [notas, cine] = await Promise.all([
     buscarNotas(),
     buscarCine({ hoyISO }).catch((err) => logger.warn({ motivo: err.message }, 'Agenda sin cartelera de cine')),
@@ -1442,7 +1451,7 @@ async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado 
   return { id, tipo: toca.tipo, prompt: promptAgenda(parrafos, { hoyISO, hora }) };
 }
 
-// Qué tiene para decir CaDI ahora: 0 o 1 pedido. ?forzar=agenda|cumple prueba sin mirar la
+// Qué tiene para decir CaDI ahora: 0 o 1 pedido. ?forzar=agenda|cumple|aviso prueba sin mirar la
 // hora, y solo con un grupo de ensayo configurado: así una prueba no llega al grupo real.
 app.get('/intervenciones/pendientes', requiereWhatsApp, async (req, res) => {
   const pendientes = [];
@@ -1485,6 +1494,9 @@ app.post('/intervenciones/enviar', requiereWhatsApp, async (req, res) => {
     if (p.tipo === 'cumple') {
       const { integrantes } = await datosDelGrupo(p.chat);
       texto = mensajeCumple(respuesta, p, (nombre) => buscarIntegrante(nombre, integrantes));
+    } else if (p.tipo === 'aviso') {
+      texto = mensajeAviso(respuesta, p.parrafos, { hora: p.hora });
+      if (!texto) return noHecho(res, 'el plan no coincide con lo que dicen las notas.');
     } else {
       texto = mensajeAgenda(respuesta, p.parrafos, { hoyISO: p.hoyISO, hora: p.hora, cine: p.cine });
       if (!texto) return noHecho(res, 'quedaron menos de 2 planes comprobados en las notas; se prueba de nuevo en la próxima corrida.');
