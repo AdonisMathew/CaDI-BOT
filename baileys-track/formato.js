@@ -9,6 +9,10 @@
 // y la negrita no cruza de una línea a otra.
 const NEGRITA_MARKDOWN = /(?<![\p{L}\p{N}*])\*\*(?=\S)([^\n]*?\S)\*\*(?![\p{L}\p{N}*])/gu;
 
+// "*Matías Morales, 21:30 h": un asterisco pegado al empezar el renglón y sin pareja es una
+// viñeta mal escrita
+const VINETA_PEGADA = /^([ \t]*)\*(?=[^\s*])(?=[^*\n]*$)/gm;
+
 // Los datos internos que el modelo recibe con cada mensaje ("[SISTEMA - NO MOSTRAR...:
 // remitente=..., nivel_acceso=...]"). A veces los copia en la respuesta, y no siempre con
 // la palabra SISTEMA: el 14/12 salió al grupo "[remitente=..., nivel_acceso=...]".
@@ -22,5 +26,5 @@ export function sinDatosInternos(texto) {
 }
 
 export function aFormatoWhatsApp(texto) {
-  return String(texto ?? '').replace(NEGRITA_MARKDOWN, '*$1*');
+  return String(texto ?? '').replace(NEGRITA_MARKDOWN, '*$1*').replace(VINETA_PEGADA, '$1• ');
 }

@@ -694,7 +694,8 @@ async function eventosSiPreguntan(chat, texto) {
       ? { cine: await conTimeout(leidoHacePoco(`cine|${hoyISO}`, () => buscarCine({ hoyISO })), 15000, 'leer la cartelera') }
       : { parrafos: juntarParrafos(await conTimeout(leidoHacePoco(`notas|${hoyISO}`, () => buscarNotas(PARA_PREGUNTAS)), 15000, 'leer las agendas'), pedido.dias) };
     logger.info({ chat, dias: pedido.dias.map((d) => d.iso), sitio: pedido.sitio, cine: pedido.cine, parrafos: datos.parrafos?.length }, '🎟️ Preguntan qué hay para hacer');
-    return notaDeEventos(pedido, datos);
+    const reloj = relojLocal();
+    return notaDeEventos(pedido, datos, { hoyISO, hora: (reloj.ahora - reloj.aSeg(0)) / 3600 });
   } catch (err) {
     logger.warn({ motivo: err.message }, 'No se pudieron leer las agendas para contestar');
     return '(preguntan qué hay para hacer, pero ahora no se pudieron leer las agendas de Tucumán: decilo y no inventes eventos)';
