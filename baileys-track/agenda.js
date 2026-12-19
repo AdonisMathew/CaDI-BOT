@@ -17,14 +17,15 @@ const TODO_EL_FINDE = /\btodo el (?:finde|fin de semana)\b|\btodos los dias\b/;
 // "a las 22", "para las 9", "21.30 h", "de 19 a 23", "desde la medianoche"
 const CON_HORA = /\b(?:a|de|desde|hasta|para|sobre) las? \d{1,2}\b|\b\d{1,2}(?:[.:]\d{2})? ?hs?\b|\b(?:de|entre) \d{1,2}(?:[.:]\d{2})? (?:a|y) \d{1,2}\b(?! (?:de|anos|personas|grados))|\bmedianoche\b|\bmediodia\b/;
 
-// Los lugares a los que va el grupo. Lo que los nombre va primero en la lista para el modelo.
-const LUGARES = [
-  ['José Cuervo', /\bjose cuervo\b/],
-  ['Boris', /\bresto boris\b|\ben boris\b|\bboris \(/],
-  ['Bailunga', /\bbailunga\b/],
-  ['Zap Cine', /\bzap ?cine\b/],
-  ['La Taberna de Saturno', /\btaberna de saturno\b/],
-  ['Bar Irlanda', /\bbar irlanda\b/],
+// Los lugares a los que va el grupo: nombre, cómo lo escriben los diarios y cómo lo dicen en
+// el chat. Lo que los nombre va primero en la lista para el modelo.
+export const LUGARES = [
+  ['José Cuervo', /\bjose cuervo\b/, /\bcuervo\b/],
+  ['Boris', /\bresto boris\b|\ben boris\b|\bboris \(/, /\bboris\b/],
+  ['Bailunga', /\bbailunga\b/, /\bbailunga\b/],
+  ['Zap Cine', /\bzap ?cine\b/, /\bzap ?cine\b/],
+  ['La Taberna de Saturno', /\btaberna de saturno\b/, /\btaberna\b/],
+  ['Bar Irlanda', /\bbar irlanda\b/, /\birlanda\b/],
 ];
 const GUSTOS = [/\bferias?\b/, /\bteatros?\b/];
 const DE_TELE = /\bse emit(?:e|ira)\b|\bel trece\b|\btelefe\b|\bcanal \d|\btelevision\b|\bstreaming\b/;
@@ -183,7 +184,7 @@ export function parrafosDeLugares(notas, dia) {
     .slice(0, 4);
 }
 
-const nombreDeDia = (iso) => `${NOMBRES[diaDe(iso).semana]} ${diaDe(iso).dia}`;
+export const nombreDeDia = (iso) => `${NOMBRES[diaDe(iso).semana]} ${diaDe(iso).dia}`;
 
 const ENTRADA = 'Su directora revisó qué hay para hacer este finde. De nada.';
 
@@ -331,7 +332,7 @@ export function planesVerificados(respuesta, parrafos, { hoyISO, hora = 0, maxim
   return { planes, entrada: entradaDe(datos) };
 }
 
-const enLista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l.at(-1)}` : l[0]);
+export const enLista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l.at(-1)}` : l[0]);
 
 // Cada enlace va debajo de su evento; si uno solo sirve para todos, va una vez al final
 function conEnlaces(eventos) {
