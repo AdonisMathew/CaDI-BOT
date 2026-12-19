@@ -518,3 +518,17 @@ anterior: la nota ordena por "Actividades en ..." y ese título se perdía, y "e
 en una nota del sábado es el que ya pasó. Con pocos datos, además, el modelo completó
 "(hasta la noche)" y "(sin costo)". Ahora va la ciudad, cada día acepta solo notas de su
 semana, y el bridge saca esas aclaraciones si la nota no las dice.
+
+**Los resúmenes salían a medias y dando vueltas**
+Síntoma: el grupo decía que CaDI "se pierde lo general". Dos causas, las dos del pedido:
+la charla se recortaba a 5.000 caracteres (de 346 mensajes veía 104) mientras el texto
+decía "abajo va TODO el período", y se pedía "una crónica, nunca una lista".
+Solución (`resumen.js`, `workflow-resumenes.json`): un workflow aparte, sin personalidad ni
+herramientas. Juntando los mensajes seguidos y sin repetir la hora, 400 mensajes ocupan
+unos 11.000 caracteres y entran en un pedido; un día de 1.167 va en 4 partes. El modelo
+devuelve JSON y el bridge le da la forma, así no depende de que respete el formato.
+El recorte elegía los mensajes más largos: quedaban monólogos sueltos y se perdía el hilo.
+Si algo no entra, hay que partirlo o decirle al modelo que falta, nunca que está entero.
+Un ensayo escribió 903 mensajes inventados en la base real: `abrirMemoria` espera un
+objeto, le pasé la ruta como texto y usó la ruta por defecto. Se borraron enseguida. En los
+tests va siempre `abrirMemoria({ archivo })`.

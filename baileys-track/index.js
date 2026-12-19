@@ -54,6 +54,7 @@ import { crearDetectorDeTodos } from './todos.js';
 import { crearDetectorDeAludida } from './aludida.js';
 import { aFormatoWhatsApp, sinDatosInternos } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
+import { charlaCompacta, enPartes, MAXIMO_PARTES, MAXIMO_POR_PEDIDO, mensajeResumen, pideOtraCosaMas, promptParte, promptResumen, rematesDe, tokensDe } from './resumen.js';
 import { crearTurnos } from './turnos.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
 import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
@@ -73,6 +74,8 @@ const N8N_WEBHOOK_URL = process.env.N8N_WEBHOOK_URL || 'http://localhost:5678/we
 // Si está cargado, el bridge lo manda en el header "x-cadi-token" y el Webhook1 de n8n
 // (con Header Auth) rechaza a cualquiera que no lo tenga.
 const N8N_WEBHOOK_TOKEN = process.env.N8N_WEBHOOK_TOKEN || '';
+// Los resúmenes de la charla van por su propio workflow, "CaDI - Resúmenes" (ver resumen.js)
+const N8N_RESUMEN_URL = process.env.N8N_RESUMEN_URL || N8N_WEBHOOK_URL.replace(/[^/]+\/?$/, 'cadi-resumen');
 const BRIDGE_PORT = num(process.env.BRIDGE_PORT, 3001);
 const USE_PAIRING_CODE = process.env.USE_PAIRING_CODE === 'true';
 const PAIRING_PHONE_NUMBER = process.env.PAIRING_PHONE_NUMBER || ''; // ej: 549XXXXXXXXXX (sin +, sin espacios)
@@ -116,6 +119,8 @@ const TOKENS_DESCRIPCION = 550; // la descripción del grupo, cuando hace falta
 const TOKENS_EVENTOS = 1100; // lo publicado para hacer, cuando lo preguntan (ver preguntas.js)
 // Para probar: si tiene chats, solo ahí se contestan las preguntas sobre eventos con la agenda
 const EVENTOS_SOLO_EN = listaDeJids(process.env.EVENTOS_SOLO_EN);
+// Lo mismo con los resúmenes de resumen.js: en los demás chats siguen como antes
+const RESUMENES_SOLO_EN = listaDeJids(process.env.RESUMENES_SOLO_EN);
 // Intervenciones: en qué grupos habla sin que la llamen. Con un grupo de ensayo, todo lo que
 // mandaría a esos grupos va ahí en su lugar (ver intervenciones.js)
 const INTERVENCIONES_GRUPOS = listaDeJids(process.env.INTERVENCIONES_GRUPOS).filter((j) => j.endsWith('@g.us'));
@@ -771,6 +776,67 @@ async function armarContexto({ chat, isGroup, excluirWaId, texto = '', citadoWaI
   return ctx;
 }
 
+// ---------- Resúmenes de la charla (ver resumen.js) ----------
+
+async function pedirAlModelo(prompt) {
+  const espera = turnos.reservar(tokensDe(prompt));
+  if (espera === null) throw new Error('hay demasiados pedidos seguidos');
+  if (espera > 0) await esperar(espera);
+  const r = await fetch(N8N_RESUMEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(N8N_WEBHOOK_TOKEN ? { 'x-cadi-token': N8N_WEBHOOK_TOKEN } : {}) },
+    body: JSON.stringify({ prompt }),
+    signal: AbortSignal.timeout(90000),
+  });
+  if (!r.ok) throw new Error(r.status === 404 ? 'el workflow "CaDI - Resúmenes" no está importado o activo en n8n' : `n8n respondió HTTP ${r.status}`);
+  const datos = await r.json();
+  return String((Array.isArray(datos) ? datos[0] : datos)?.text ?? '');
+}
+
+/**
+ * Contesta un pedido de resumen con la charla entera. Devuelve false si no pudo: en ese caso
+ * el pedido sigue por el camino de siempre.
+ */
+async function responderResumen({ msg, chat, texto, pedido, citadoWaId }) {
+  try {
+    const p = memoria.periodo(chat, pedido, { excluirWaId: msg.key.id, citadoWaId, maxCaracteres: MAXIMO_POR_PEDIDO * MAXIMO_PARTES, maxLinea: 400, conGuardados: true });
+    if (!p || (p.conTexto < 3 && !p.guardados.length)) return false;
+    const items = p.items.map((it) => (it.omitidos ? it : { ...it, texto: mencionesANombres(it.texto) }));
+    const charla = charlaCompacta(items, etiquetaTiempo).texto;
+    const dias = p.guardados.map((g) => `(${g.fecha.split('-').reverse().slice(0, 2).join('/')}) ${g.texto}`).join('\n');
+    const partes = charla ? enPartes(charla) : [];
+    logger.info({ chat, periodo: p.etiqueta, mensajes: p.mensajes, conTexto: p.conTexto, caracteres: charla.length, partes: partes.length, dias: p.guardados.length }, '🗂️ Pedido de resumen');
+
+    let cuerpo = charla;
+    const conNotas = partes.length > 1 || p.guardados.length > 0;
+    if (conNotas) {
+      // Tarda uno o dos minutos: que se note que lo está leyendo
+      sock.sendMessage(chat, { react: { text: '👀', key: msg.key } }).catch(() => {});
+      const notas = await Promise.all(partes.map((t, i) => pedirAlModelo(promptParte(t, { parte: i + 1, partes: partes.length }))));
+      if (notas.some((n) => !n.trim())) throw new Error('una de las partes volvió vacía');
+      cuerpo = [dias, ...notas.map((n, i) => `PARTE ${i + 1}\n${n.trim()}`)].filter(Boolean).join('\n\n').slice(0, MAXIMO_POR_PEDIDO);
+    }
+    const prompt = promptResumen(cuerpo, { pedido: texto, etiqueta: p.etiqueta, mensajes: p.mensajes, conNotas, remates: rematesDe(memoria.resumenesMandados(chat)) });
+    const personas = grupoEnCache(chat)?.participants.map((x) => memoria.nombreDe(normalizeJid(x.id)) || memoria.nombrePorNumero(jidToNumber(x.id))).filter(Boolean) || [];
+    let mensaje = null;
+    for (let intento = 0; intento < 2 && !mensaje; intento++) {
+      mensaje = mensajeResumen(await pedirAlModelo(prompt), { fuente: `${dias}\n${charla}`, personas, aviso: p.aviso });
+    }
+    if (!mensaje) throw new Error('la respuesta no vino con el formato pedido');
+
+    if (!(await esperarConexion())) throw new Error('WhatsApp está desconectado');
+    const text = sinDatosInternos(mensaje);
+    const result = await conTimeout(sock.sendMessage(chat, { text }, { quoted: msg }), 30000, 'sendMessage (resumen)');
+    recordarEnviado(result);
+    guardarDeCaDI(chat, result, text);
+    logger.info({ to: chat, caracteres: text.length }, '📤 Resumen enviado');
+    return true;
+  } catch (err) {
+    logger.warn({ motivo: err.message }, 'El resumen no salió por su camino; va por el de siempre');
+    return false;
+  }
+}
+
 // ---------- Procesamiento ----------
 
 function procesarEntrante(msg, type) {
@@ -893,6 +959,8 @@ function procesarEntrante(msg, type) {
     // arma después de esperar, así incluye lo que CaDI ya contestó a los anteriores
     if (addressedToBot) {
       const esResumen = isGroup && detectarPedidoDeResumen(cleanText, relojLocal(), { nombre: BOT_NAME });
+      const aparte = esResumen && !pideTodos && !pideOtraCosaMas(cleanText) && (!RESUMENES_SOLO_EN.length || RESUMENES_SOLO_EN.includes(remoteJid));
+      if (aparte && (await responderResumen({ msg, chat: remoteJid, texto: cleanText, pedido: esResumen, citadoWaId: contextInfo.stanzaId || null }))) return;
       const conDescripcion = isGroup && hablaDeLaDescripcion(cleanText);
       const conEventos = eventosHabilitados(remoteJid) && pideEventos(cleanText, fechaISO(ahoraSeg()));
       const espera = turnos.reservar((esResumen ? TOKENS_POR_RESUMEN : TOKENS_POR_RESPUESTA) + (conDescripcion ? TOKENS_DESCRIPCION : 0) + (conEventos ? TOKENS_EVENTOS : 0));

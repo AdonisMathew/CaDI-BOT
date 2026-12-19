@@ -1,0 +1,139 @@
+{
+  "name": "CaDI - Resúmenes",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "cadi-resumen",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "97056081-cad9-49f1-8e58-fddc0062c164",
+      "name": "Pedido del bridge",
+      "webhookId": "4c619496-cff8-4951-adfb-8c150fdaf5e6"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.prompt }}",
+        "needsFallback": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        260,
+        0
+      ],
+      "id": "133ab6d5-7d37-4df0-9afe-30fc65938da8",
+      "name": "Resumir la charla",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-120b",
+          "mode": "id"
+        },
+        "options": {
+          "extraBody": "{ \"reasoning_effort\": \"low\" }",
+          "maxTokens": 1200
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        240
+      ],
+      "id": "1f452c7e-0bbf-4038-bdd5-3fa934ede77a",
+      "name": "Groq (resumen)",
+      "credentials": {
+        "openAiApi": {
+          "id": "wtOczgtPAixNVQqQ",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-20b",
+          "mode": "id"
+        },
+        "options": {
+          "extraBody": "{ \"reasoning_effort\": \"low\" }",
+          "maxTokens": 1200
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        400,
+        240
+      ],
+      "id": "5b99148f-24e0-4a88-a89a-1f11b6d95ee8",
+      "name": "Groq (resumen, respaldo)",
+      "credentials": {
+        "openAiApi": {
+          "id": "wtOczgtPAixNVQqQ",
+          "name": "OpenAI account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Pedido del bridge": {
+      "main": [
+        [
+          {
+            "node": "Resumir la charla",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq (resumen)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Resumir la charla",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq (resumen, respaldo)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Resumir la charla",
+            "type": "ai_languageModel",
+            "index": 1
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Argentina/Tucuman"
+  },
+  "meta": {},
+  "tags": []
+}
