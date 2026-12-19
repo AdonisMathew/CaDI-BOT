@@ -120,6 +120,7 @@ Hay dos workflows:
 - [`workflow.json`](./workflow.json): **BOT WhatsApp - Baileys (AI Agent)**, el que contesta.
 - [`workflow-resumen-diario.json`](./workflow-resumen-diario.json): **CaDI - Resumen diario**, opcional (ver 5.2).
 - [`workflow-intervenciones.json`](./workflow-intervenciones.json): **CaDI - Intervenciones**, opcional (ver 5.3).
+- [`workflow-resumenes.json`](./workflow-resumenes.json): **CaDI - Resúmenes**, los resúmenes de la charla (ver 5.5).
 
 ### 5.1 Workflow principal
 
@@ -290,6 +291,32 @@ con el enlace de cada nota. No hay que tocar n8n: viaja como una nota más del c
   "(hasta ...)" que la nota no diga, y agrega el enlace si preguntaron por un lugar y falta.
 - Para probarlo primero en un grupo, poné su id en `EVENTOS_SOLO_EN`. Vacío vale para todos.
 
+### 5.5 Resúmenes de la charla
+
+"CaDI resumen", "resumime las últimas 4 horas", "resumen de los últimos 400 mensajes": el
+bridge arma el pedido con la charla entera (`resumen.js`) y un workflow aparte se lo pasa a
+Groq, sin la personalidad ni las herramientas, que le sacaban lugar a la charla.
+
+1. En n8n, creá un workflow nuevo e importá `workflow-resumenes.json`.
+2. Elegí la credencial de Groq en los dos nodos **Groq (resumen...)**.
+3. Activalo. El principal no se toca.
+
+- Siempre sale igual: lo general, hasta 5 puntos por tema, lo que quedó abierto y un remate
+  de CaDI. Si la charla fue seria, va sin remate.
+- La charla se lee en tramos cortos (hasta 5), se toman notas de cada uno y con eso se escribe
+  el resumen. 400 mensajes tardan entre 5 y 30 segundos; un día entero, uno o dos minutos, y
+  CaDI reacciona con 👀 mientras lee. De los días anteriores que ya tienen su resumen diario
+  (5.2) usa ese resumen.
+- Los escribe `qwen/qwen3.8-27b`, que en Groq tiene cupo aparte: no le sacan lugar a las
+  respuestas. Es un modelo "preview": si Groq lo retira, se cambia en `AJUSTES` (`resumen.js`),
+  sin tocar n8n.
+- No filtra temas: cuenta lo que se habló. Sí descarta las horas, los precios y los nombres
+  que no estén en la charla.
+- Si piden algo más ("resumen de hoy y armá una encuesta"), primero sale el resumen y después
+  lo otro va al principal, solo.
+- Si el workflow no está activo o la respuesta no sirve, el pedido va al principal, como antes.
+- Para probarlo primero en un grupo, poné su id en `RESUMENES_SOLO_EN`. Vacío vale para todos.
+
 ## 6. Memoria
 
 El bridge guarda **todos** los mensajes de los chats donde está CaDI (no solo
@@ -305,7 +332,8 @@ Nunca se sube a GitHub (`data/` está en el `.gitignore`).
   últimos 15 mensajes viaja **todo ese período**, comprimido: sin stickers ni
   risas, con los mensajes seguidos de cada uno juntos y el espacio repartido
   para que no falte ningún tramo. Hasta `PERIODO_MAX_CARACTERES` (5.000,
-  unos 1.200 tokens) y como mucho 7 días. Ver [`periodo.js`](./periodo.js).
+  unos 1.200 tokens) y como mucho 7 días. Ver [`periodo.js`](./periodo.js). Con el
+  workflow de resúmenes (5.5) va la charla entera, sin ese recorte.
 - **Mediano plazo:** los resúmenes diarios (5.2).
 - **Largo plazo:** las **notas** que el grupo le pide guardar y la herramienta
   **Buscar en el historial** (busca sin importar tildes ni mayúsculas; sin

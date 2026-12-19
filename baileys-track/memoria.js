@@ -257,6 +257,7 @@ function memoriaApagada(motivo) {
     notas: nada,
     resumenesRecientes: nada,
     periodo: () => null,
+    resumenesMandados: nada,
     pendientesDeResumen: nada,
     guardarResumen: () => false,
     intervenciones: nada,
@@ -320,6 +321,8 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
        WHERE chat = ? AND (wa_id IS NULL OR wa_id <> ?)
        ORDER BY ts DESC, id DESC LIMIT ?`
     ),
+    resumenesEntre: db.prepare('SELECT fecha, texto FROM resumenes WHERE chat = ? AND fecha >= ? AND fecha < ? ORDER BY fecha, parte'),
+    resumenesMandados: db.prepare("SELECT texto FROM mensajes WHERE chat = ? AND es_bot = 1 AND texto LIKE '%*En general:*%' ORDER BY ts DESC LIMIT 4"),
     tsDeMensaje: db.prepare('SELECT ts FROM mensajes WHERE chat = ? AND wa_id = ?'),
     insertarNota: db.prepare('INSERT INTO notas (chat, texto, autor, ts) VALUES (?, ?, ?, ?)'),
     borrarNota: db.prepare('DELETE FROM notas WHERE chat = ? AND id = ?'),
@@ -376,7 +379,7 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
         respuesta = f.ts;
         continue;
       }
-      if (respuesta && respuesta - f.ts <= 180 && POSIBLE_PEDIDO.test(f.texto) && detectarPedidoDeResumen(f.texto, relojLocal(f.ts))) {
+      if (respuesta && respuesta - f.ts <= 300 && POSIBLE_PEDIDO.test(f.texto) && detectarPedidoDeResumen(f.texto, relojLocal(f.ts))) {
         return respuesta;
       }
     }
@@ -451,10 +454,12 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
     /**
      * Lo que se habló en el período de un pedido de resumen (ver periodo.js), comprimido para
      * que entre en maxCaracteres sin dejar afuera ningún tramo.
-     * Devuelve { etiqueta, desde, hasta, mensajes, conTexto, items, aviso }; items son
+     * Devuelve { etiqueta, desde, hasta, mensajes, conTexto, items, aviso, guardados }; items son
      * { ts, autor, esBot, texto } u { omitidos, ts } (mensajes salteados).
+     * conGuardados: si son varios días, de los que ya tienen su resumen diario va ese resumen
+     * (guardados: [{ fecha, texto }]) y en items quedan los demás.
      */
-    periodo(chat, pedido, { excluirWaId = null, citadoWaId = null, maxCaracteres = 5000, ahora = ahoraSeg() } = {}) {
+    periodo(chat, pedido, { excluirWaId = null, citadoWaId = null, maxCaracteres = 5000, maxLinea = 160, conGuardados = false, ahora = ahoraSeg() } = {}) {
       let p = pedido;
       if (p.tipo === 'desdeCitado') {
         const ts = citadoWaId ? sql.tsDeMensaje.get(chat, citadoWaId)?.ts : null;
@@ -473,17 +478,28 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
       ).reverse();
       // La conversación muestra solo la hora si es de hoy, y fecha y hora si no (etiquetaTiempo)
       const largoHora = filas.length && fechaISO(filas[0].ts) !== fechaISO(ahora) ? 11 : 5;
-      const c = comprimirPeriodo(filas, { maxCaracteres, largoHora });
+      const porFecha = new Map();
+      if (conGuardados && p.tipo === 'rango' && p.hasta - p.desde > 36 * 3600) {
+        // El primer día puede estar empezado: su resumen diario contaría cosas de antes
+        const primero = fechaISO(p.desde + 86399);
+        for (const r of sql.resumenesEntre.all(chat, primero, fechaISO(p.hasta))) porFecha.set(r.fecha, [...(porFecha.get(r.fecha) || []), r.texto]);
+      }
+      const sueltas = porFecha.size ? filas.filter((f) => !porFecha.has(fechaISO(f.ts))) : filas;
+      const c = comprimirPeriodo(sueltas, { maxCaracteres, maxLinea, largoHora });
       return {
         etiqueta: p.etiqueta,
         desde: p.tipo === 'ultimos' ? filas[0]?.ts ?? ahora : p.desde,
         hasta: p.tipo === 'ultimos' ? filas[filas.length - 1]?.ts ?? ahora : p.hasta,
-        mensajes: c.mensajes,
+        mensajes: filas.length,
         conTexto: c.conTexto,
         items: c.items,
         aviso: p.aviso || null,
+        guardados: [...porFecha].map(([fecha, textos]) => ({ fecha, texto: textos.join(' ') })),
       };
     },
+
+    /** Los últimos resúmenes que mandó CaDI en un chat (para no repetir el remate) */
+    resumenesMandados: (chat) => sql.resumenesMandados.all(chat).map((f) => f.texto).reverse(),
 
     buscar(chat, { consulta = '', desde = null, hasta = null, autor = '', limite = 15, maxCaracteres = 3500 } = {}) {
       const ini = desde ?? 0;

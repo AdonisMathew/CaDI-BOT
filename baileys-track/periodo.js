@@ -44,6 +44,9 @@ const DESDE_ULTIMO_RESUMEN = /\bdesde (?:el |tu |su )?(?:ultimo resumen|resumen 
 const DESDE_CITADO = /\bdesde (?:este|ese|aca|aqui|ahi)\b/; // respondiendo a un mensaje: "resumen desde acá"
 const PARTE_DEL_DIA = /\b(esta|de la|ayer(?: (?:a|en|por) la| de)?) (manana|tarde|noche)\b/;
 
+// "el último kilo de mensajes", "los últimos 3kg de conversación": un kilo son 1.000
+const KILOS = new RegExp(`\\b(?:(?:ultim[oa]s?|del|este|ese)\\s)?${NUM}?\\s?(?:kilos?|kg|k)\\b(?:\\s(?:de\\s)?(mensajes?|msjs?|mjs|conversacion|charla|chat|chisme))?`);
+
 const numero = (t) => (t === undefined ? null : /^\d+$/.test(t) ? Number(t) : NUMEROS[t]);
 
 // Horas de cada parte del día, [desde, hasta). La noche sigue hasta las 6 del día siguiente.
@@ -75,6 +78,21 @@ function porCantidad(cant, unidad) {
   return { mensajes: m, etiqueta: m === 1 ? 'el último mensaje' : `los últimos ${m} mensajes` };
 }
 
+function leerKilos(t) {
+  const k = KILOS.exec(t);
+  // Sin "último" ni "de mensajes" puede ser un kilo de cualquier cosa
+  if (!k || !(k[2] || /^(?:ultim|del|este|ese)/.test(k[0]))) return null;
+  if (!k[2] && /^ de [a-z]/.test(t.slice(k.index + k[0].length))) return null; // "del kilo de pan"
+  const n = Math.round((numero(k[1]) ?? 1) * 1000);
+  const cantidad = Math.min(MAXIMO_MENSAJES, Math.max(1, n));
+  return {
+    tipo: 'ultimos',
+    cantidad,
+    etiqueta: `los últimos ${cantidad} mensajes`,
+    ...(n > cantidad ? { aviso: `Pidieron los últimos ${n} mensajes, pero el resumen cubre solo los últimos ${cantidad}.` } : {}),
+  };
+}
+
 function leerPeriodo(t, reloj) {
   const { ahora } = reloj;
   // Un rango que todavía no empezó ("esta tarde" a las 10) no sirve
@@ -91,6 +109,8 @@ function leerPeriodo(t, reloj) {
     const c = porCantidad(n[1], 'mensajes');
     return { tipo: 'ultimos', cantidad: c.mensajes, etiqueta: c.etiqueta };
   }
+  const kilos = leerKilos(t);
+  if (kilos) return kilos;
   if (DESDE_ULTIMO_RESUMEN.test(t)) return { tipo: 'desdeUltimoResumen', etiqueta: 'desde el último resumen' };
   if (DESDE_CITADO.test(t)) return { tipo: 'desdeCitado', etiqueta: 'desde el mensaje que citaron' };
 
@@ -134,6 +154,9 @@ const PIDE_RESUMEN = /\b(?:resumen|resumi|resumime|resumimelo|resumilo|resumila|
 const YA_LO_RESUMIO = /\b(?:lo|la|los|las|ya|yo) resumi\b/; // "Lo resumí" es pasado
 // "Resumen: Fulana sale a bailar..." es alguien que resume, no que pide
 const ESTA_RESUMIENDO = /\bresumen\s*:\s*\S+(?:\s+\S+){1,}/;
+// "CaDI genera un resumen cada hora" cuenta lo que hace, y una lista con viñetas no es un pedido
+const COSTUMBRE = /\b(?:resumen|resumenes|resume)\b.*\bcada (?:\d+ |una |dos |tres )?(?:horas?|dias?|semanas?|noches?|mananas?|rato|tanto|vez)\b/;
+const LISTA = /(?:^|\n)\s*[-•*]\s.*\n\s*[-•*]\s/;
 const EN_RESUMEN = /\ben resumen\b/; // "en resumen, sos un caso perdido"
 // Resumen de otra cosa: "resumime la peli", "resumime este mensaje", "resumen del partido"
 const OTRA_COSA = /\b(?:pelicula|peli|libro|serie|capitulo|texto|articulo|noticia|video|cancion|partido|biografia|novela|obra|audio|audios|link|pdf|documento|(?:este|ese) (?:mensaje|msj))\b/;
@@ -185,6 +208,7 @@ function esPedido(t, periodo, nombre) {
 export function detectarPedidoDeResumen(texto, reloj, { nombre = 'CaDI' } = {}) {
   const t = sinTildes(texto).replace(/\s+/g, ' ').trim();
   if (!t || t.length > 300) return null; // un texto largo pegado para resumir no es la charla
+  if (LISTA.test(String(texto)) || COSTUMBRE.test(t)) return null;
   const periodo = leerPeriodo(t, reloj);
   if (!esPedido(t, periodo, sinTildes(nombre))) return null;
 
