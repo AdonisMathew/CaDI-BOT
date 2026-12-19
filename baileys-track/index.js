@@ -37,6 +37,7 @@ import {
   fechaHoraCorta,
   fechaHoraLarga,
   fechaISO,
+  horaCorta,
   parsearFecha,
   recortar,
   relojLocal,
@@ -54,6 +55,10 @@ import { crearDetectorDeAludida } from './aludida.js';
 import { aFormatoWhatsApp, sinDatosInternos } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
 import { crearTurnos } from './turnos.js';
+import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
+import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
+import { buscarEstrenos, buscarNotas, PARA_HOY } from './fuentes.js';
+import { buscarIntegrante, mensajeCumple, paraEnsayar, promptCumple, queToca } from './intervenciones.js';
 
 // =====================================================================
 // 1. Config y helpers
@@ -106,6 +111,13 @@ const PERIODO_MAX_CARACTERES = num(process.env.PERIODO_MAX_CARACTERES, 5000);
 // Pedidos seguidos: cada uno espera su turno para no pasarse del límite de Groq (ver turnos.js)
 const TOKENS_POR_RESPUESTA = 3800; // lo que pide una respuesta típica, medido en n8n
 const TOKENS_POR_RESUMEN = 5100; // con el período completo en el contexto
+const TOKENS_DESCRIPCION = 550; // la descripción del grupo, cuando hace falta
+// Intervenciones: en qué grupos habla sin que la llamen. Con un grupo de ensayo, todo lo que
+// mandaría a esos grupos va ahí en su lugar (ver intervenciones.js)
+const INTERVENCIONES_GRUPOS = listaDeJids(process.env.INTERVENCIONES_GRUPOS).filter((j) => j.endsWith('@g.us'));
+const INTERVENCIONES_ENSAYO = listaDeJids(process.env.INTERVENCIONES_ENSAYO).find((j) => j.endsWith('@g.us')) || null;
+// Adónde van las pruebas a mano ("Probar la agenda"), también cuando ya no se ensaya
+const INTERVENCIONES_PRUEBA = INTERVENCIONES_ENSAYO || listaDeJids(process.env.INTERVENCIONES_PRUEBA).find((j) => j.endsWith('@g.us')) || null;
 const turnos = crearTurnos({ tokensPorMinuto: num(process.env.GROQ_TOKENS_POR_MINUTO, 8000) });
 const RESUMEN_MAX_CARACTERES = num(process.env.RESUMEN_MAX_CARACTERES, 12000); // por pedido a Groq
 const MEMORIA_DIAS = num(process.env.MEMORIA_DIAS, 0); // 0 = no borrar nunca
@@ -638,6 +650,19 @@ function notasParaElModelo(chat) {
   return salida;
 }
 
+// La descripción del grupo (cumpleaños, alias, direcciones), solo si preguntan por algo de
+// eso en este mensaje o en los últimos ("y el de Juan?")
+async function descripcionSiHaceFalta(chat, texto) {
+  try {
+    const anteriores = memoria.recientes(chat, { limite: 3, horas: 1 }).map((m) => m.texto);
+    if (!hablaDeLaDescripcion(texto, ...anteriores)) return null;
+    return (await obtenerGrupo(chat)).desc?.trim() || null;
+  } catch (err) {
+    logger.warn({ motivo: err.message }, 'No se pudo leer la descripción del grupo');
+    return null;
+  }
+}
+
 // Una línea del período comprimido, con la misma forma que la conversación reciente. Los
 // mensajes salteados van como una línea "…" con "saltados": así se lee bien aunque el
 // workflow de n8n todavía no conozca el campo periodo.
@@ -658,6 +683,9 @@ async function armarContexto({ chat, isGroup, excluirWaId, texto = '', citadoWaI
       .recientes(chat, { limite: CONTEXTO_MENSAJES, horas: CONTEXTO_HORAS, excluirWaId, maxCaracteres: CONTEXTO_MAX_CARACTERES })
       .map((m) => ({ cuando: etiquetaTiempo(m.ts), nombre: m.es_bot ? BOT_NAME : m.autor, texto: mencionesANombres(m.texto) }));
     ctx.notas = notasParaElModelo(chat);
+    const descripcion = isGroup && paraCaDI ? await descripcionSiHaceFalta(chat, texto) : null;
+    // Va como una nota más: así la muestra el Armar contexto de n8n sin tocarlo
+    if (descripcion) ctx.notas.unshift({ id: 0, texto: `(descripción del grupo, la escriben los admins; alias, direcciones y fechas se copian tal cual) ${descripcion}` });
     ctx.resumenes = RESUMENES_DIAS > 0 ? memoria.resumenesRecientes(chat, { dias: RESUMENES_DIAS }) : [];
     const pedido = isGroup && paraCaDI ? detectarPedidoDeResumen(texto, relojLocal(), { nombre: BOT_NAME }) : null;
     const p = pedido && memoria.periodo(chat, pedido, { excluirWaId, citadoWaId, maxCaracteres: PERIODO_MAX_CARACTERES });
@@ -813,7 +841,8 @@ function procesarEntrante(msg, type) {
     // arma después de esperar, así incluye lo que CaDI ya contestó a los anteriores
     if (addressedToBot) {
       const esResumen = isGroup && detectarPedidoDeResumen(cleanText, relojLocal(), { nombre: BOT_NAME });
-      const espera = turnos.reservar(esResumen ? TOKENS_POR_RESUMEN : TOKENS_POR_RESPUESTA);
+      const conDescripcion = isGroup && hablaDeLaDescripcion(cleanText);
+      const espera = turnos.reservar((esResumen ? TOKENS_POR_RESUMEN : TOKENS_POR_RESPUESTA) + (conDescripcion ? TOKENS_DESCRIPCION : 0));
       if (espera === null) {
         logger.warn({ chat: remoteJid, messageId: msg.key.id }, '⏳ Demasiados pedidos seguidos: este queda sin contestar');
         return;
@@ -1374,6 +1403,137 @@ app.post('/memoria/resumen', (req, res) => {
   } catch (err) {
     logger.error({ err }, 'Error en /memoria/resumen');
     noHecho(res, `error interno: ${err.message}`);
+  }
+});
+
+// ---------- Intervenciones: CaDI habla sin que la llamen (workflow "CaDI - Intervenciones") ----------
+
+const porMandar = new Map(); // id -> lo que se le pidió al modelo y todavía no volvió
+const intentosDeAgenda = new Map(); // "chat|tipo|fecha" -> veces que se leyeron los diarios
+const MAX_INTENTOS_AGENDA = 3;
+
+async function datosDelGrupo(chat) {
+  const meta = await obtenerGrupo(chat);
+  const integrantes = meta.participants
+    .filter((p) => !isBotJid(p.id))
+    .map((p) => ({ nombre: memoria.nombreDe(normalizeJid(p.id)) || memoria.nombrePorNumero(jidToNumber(p.id)), mencion: `@${jidToNumber(p.id)}` }))
+    .filter((i) => i.nombre);
+  return { nombre: meta.subject || null, descripcion: meta.desc || '', cumples: leerCumples(meta.desc), integrantes };
+}
+
+// Arma el pedido para el modelo, o null si no hay nada que valga la pena mandar
+async function prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado }) {
+  const id = `${toca.tipo}-${randomBytes(6).toString('hex')}`;
+  const base = { id, chat, ensayo, forzado, tipo: toca.tipo, clave: toca.clave, hoyISO, hora };
+  if (toca.tipo === 'cumple') {
+    porMandar.set(id, { ...base, nombres: toca.nombres, tarde: toca.tarde });
+    return { id, tipo: toca.tipo, prompt: promptCumple(toca) };
+  }
+  const cuenta = `${chat}|${toca.tipo}|${toca.clave}`;
+  const intentos = intentosDeAgenda.get(cuenta) || 0;
+  // Ya se buscó y no hay nada que sirva. El ensayo de la agenda insiste; el aviso no, porque
+  // casi todos los días no hay nada.
+  if (!forzado && (!ensayo || toca.tipo === 'aviso') && intentos >= MAX_INTENTOS_AGENDA) return null;
+  if (!forzado) intentosDeAgenda.set(cuenta, intentos + 1);
+  if (toca.tipo === 'aviso') {
+    const parrafos = parrafosDeLugares(await buscarNotas(PARA_HOY), toca.ventana[0]);
+    logger.info({ parrafos: parrafos.length }, '🗞️ Aviso de hoy: notas leídas');
+    if (!parrafos.length) return null;
+    porMandar.set(id, { ...base, parrafos });
+    return { id, tipo: toca.tipo, prompt: promptAviso(parrafos, { hoyISO, hora }) };
+  }
+  const [notas, estrenos] = await Promise.all([
+    buscarNotas(),
+    buscarEstrenos({ hoyISO }).catch((err) => logger.warn({ motivo: err.message }, 'Agenda sin estrenos de cine')),
+  ]);
+  const parrafos = juntarParrafos(notas, toca.ventana);
+  logger.info({ notas: notas.length, parrafos: parrafos.length, estrenos: estrenos?.length ?? 0 }, '🗞️ Agenda del finde: notas leídas');
+  if (parrafos.length < 2) return null;
+  porMandar.set(id, { ...base, parrafos, estrenos });
+  return { id, tipo: toca.tipo, prompt: promptAgenda(parrafos, { hoyISO, hora }) };
+}
+
+// Qué tiene para decir CaDI ahora: 0 o 1 pedido. ?forzar=agenda|cumple|aviso prueba sin mirar la
+// hora, y solo con un grupo de prueba configurado: así una prueba no llega al grupo real.
+app.get('/intervenciones/pendientes', requiereWhatsApp, async (req, res) => {
+  const pendientes = [];
+  try {
+    const forzar = String(req.query.forzar || '');
+    if (forzar && !INTERVENCIONES_PRUEBA) return noHecho(res, 'para probar, cargá INTERVENCIONES_PRUEBA en el .env.', { pendientes });
+    const ahora = ahoraSeg();
+    const hoyISO = fechaISO(ahora);
+    const hora = Number(horaCorta(ahora).slice(0, 2));
+    const ensayo = !!INTERVENCIONES_ENSAYO || !!forzar; // una prueba a mano nunca va al grupo real
+    for (const chat of INTERVENCIONES_GRUPOS) {
+      const { cumples } = await datosDelGrupo(chat);
+      const prefijo = ensayo ? 'ensayo-' : '';
+      const hechas = memoria.intervenciones(chat).filter((h) => h.tipo.startsWith('ensayo-') === ensayo).map((h) => ({ ...h, tipo: h.tipo.slice(prefijo.length) }));
+      const toca = forzar ? paraEnsayar(forzar, { hoyISO, cumples }) : queToca({ hoyISO, hora, cumples, hechas });
+      const pedido = toca && (await prepararIntervencion(chat, toca, { hoyISO, hora, ensayo, forzado: !!forzar }));
+      if (pedido) {
+        pendientes.push(pedido);
+        break; // de a una: la próxima, en la corrida siguiente
+      }
+    }
+    res.json({ success: true, cantidad: pendientes.length, pendientes });
+  } catch (err) {
+    logger.error({ motivo: err.message }, 'Error en /intervenciones/pendientes');
+    res.status(500).json({ success: false, error: err.message, pendientes: [] });
+  }
+});
+
+// Lo que escribió el modelo. body: { id, texto }. Se comprueba antes de mandarlo al grupo.
+app.post('/intervenciones/enviar', requiereWhatsApp, async (req, res) => {
+  try {
+    const p = porMandar.get(String(req.body.id));
+    if (!p) return noHecho(res, 'ese pedido no existe o ya se mandó.');
+    porMandar.delete(p.id);
+    // Si n8n tiene el workflow dos veces, las dos copias piden lo mismo: sale una sola
+    const tipoAnotado = `${p.ensayo ? 'ensayo-' : ''}${p.tipo}`;
+    if (!p.forzado && memoria.intervenciones(p.chat).some((h) => h.tipo === tipoAnotado && h.clave === p.clave)) return noHecho(res, 'eso ya se mandó.');
+    const respuesta = sinDatosInternos(req.body.texto);
+    let texto;
+    if (p.tipo === 'cumple') {
+      const { integrantes } = await datosDelGrupo(p.chat);
+      texto = mensajeCumple(respuesta, p, (nombre) => buscarIntegrante(nombre, integrantes));
+    } else if (p.tipo === 'aviso') {
+      texto = mensajeAviso(respuesta, p.parrafos, { hora: p.hora });
+      if (!texto) return noHecho(res, 'el plan no coincide con lo que dicen las notas.');
+    } else {
+      texto = mensajeAgenda(respuesta, p.parrafos, { hoyISO: p.hoyISO, hora: p.hora, estrenos: p.estrenos });
+      if (!texto) return noHecho(res, 'quedaron menos de 2 planes comprobados en las notas; se prueba de nuevo en la próxima corrida.');
+    }
+    const destino = p.ensayo ? INTERVENCIONES_PRUEBA : p.chat;
+    const mentions = [...new Set([...texto.matchAll(/@(\d{6,})/g)].map((m) => knownJids.get(m[1]) || `${m[1]}@s.whatsapp.net`))];
+    // Se anota antes de mandar: si WhatsApp tarda en confirmar, mejor perder uno que repetirlo
+    memoria.registrarIntervencion(p.chat, tipoAnotado, p.clave);
+    const result = await conTimeout(sock.sendMessage(destino, mentions.length ? { text: texto, mentions } : { text: texto }), 30000, 'sendMessage (intervención)');
+    recordarEnviado(result);
+    guardarDeCaDI(destino, result, texto);
+    logger.info({ tipo: p.tipo, clave: p.clave, ensayo: p.ensayo }, '📣 CaDI habló por su cuenta');
+    hecho(res, p.ensayo ? 'mandado al grupo de ensayo.' : 'mandado al grupo.');
+  } catch (err) {
+    logger.error({ motivo: err.message }, 'Error en /intervenciones/enviar');
+    noHecho(res, `error interno: ${err.message}`);
+  }
+});
+
+// Para revisar la configuración y qué cumpleaños se entendieron de la descripción
+app.get('/intervenciones/estado', requiereWhatsApp, async (req, res) => {
+  try {
+    const grupos = [];
+    for (const chat of INTERVENCIONES_GRUPOS) {
+      const g = await datosDelGrupo(chat);
+      grupos.push({
+        nombre: g.nombre,
+        caracteresDescripcion: g.descripcion.length,
+        cumples: g.cumples.map((c) => ({ ...c, etiqueta: !!buscarIntegrante(c.nombre, g.integrantes) })),
+        hechas: memoria.intervenciones(chat),
+      });
+    }
+    res.json({ ensayo: !!INTERVENCIONES_ENSAYO, grupos });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

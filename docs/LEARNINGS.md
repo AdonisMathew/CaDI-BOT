@@ -474,3 +474,38 @@ contesta directo. El humor apunta a la situación o a ella misma.
 Lección: lo que el prompt pide "en cada respuesta" aparece en cada respuesta.
 Una burla suelta da gracia; cuarenta seguidas son maltrato.
 
+**Que el modelo recomiende salidas sin inventarlas**
+Problema: para mandar planes del finde, el modelo tiene que leer notas de los
+diarios. Si además escribe los datos, tarde o temprano inventa una hora o un
+lugar, y alguien va.
+Solución (`agenda.js`, con pruebas): el modelo elige y acorta, pero no es la
+fuente. El bridge busca el párrafo que respalda cada plan: el día, la hora, el
+nombre y el lugar tienen que estar todos ahí; si no, lo descarta. Al principio el
+modelo citaba el número del párrafo, pero en el primer ensayo numeró sus propios
+planes (1, 2, 3...) y se descartaron todos, aunque eran correctos.
+Las notas viejas se filtran por el calendario: una agenda navideña del año pasado
+habla del "viernes 19 de diciembre", y en 2026 el 19 es sábado.
+Mirar notas reales antes de programar cambió el diseño: las de septiembre venían
+en lista ("actividad | ciudad | hora | lugar") y las de diciembre, en prosa.
+La primera versión buscaba con Tavily. Con la clave puesta y el reinicio hecho,
+trajo la nota correcta de La Gaceta pero vacía, y de Contexto, noticias sin
+relación. Leer directo la sección "Guía para salir" encontró 11 planes del finde
+en un segundo, sin clave.
+
+**Que la agenda nombre los bares a los que va el grupo**
+Problema: los bares casi no figuran en las notas del finde ni tienen página propia.
+Solución: La Gaceta publica a las 00:00 notas cortas con lo de esa noche, y ahí
+aparecen. Como dicen "hoy", o no dicen el día, se toma la fecha de la nota, salvo
+que nombre otro día. Por eso la agenda pasó del jueves al viernes.
+Al sumar fuentes, los 20 eventos del viernes tapaban los del domingo: ahora entra
+uno de cada día por vuelta.
+Una misma oración puede juntar dos bares ("una banda en uno a las 22.30, mientras
+que otra toca en el otro"): comprobar contra el párrafo entero dejaba pasar la
+banda de al lado. Para los lugares del grupo se mira solo su parte de la oración. En
+el ensayo el modelo hizo justo esa mezcla: el control la descartó, pero el bar quedó
+afuera. Darle al modelo solo esa parte resuelve las dos cosas.
+La primera agenda que llegó al grupo decía "Bar Irlanda, 21:30 h, Bar Irlanda": los
+párrafos iban marcados con "★ Bar Irlanda:" y el modelo copió esa marca como nombre
+del plan. Los datos eran correctos, así que el control no lo frenó. Cambié el pedido
+después del último ensayo y salió al grupo sin ensayarlo de nuevo: por eso ahora hay
+un grupo de prueba fijo.

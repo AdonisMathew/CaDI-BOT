@@ -1,0 +1,247 @@
+{
+  "name": "CaDI - Intervenciones",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 * * * *"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        200
+      ],
+      "id": "13b03ab2-a47f-422e-9a18-8195ee7925c0",
+      "name": "Cada hora"
+    },
+    {
+      "parameters": {
+        "url": "http://localhost:3001/intervenciones/pendientes",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        200
+      ],
+      "id": "09b237b2-833b-43b2-9ba1-dae6e938606d",
+      "name": "¿Hay algo para decir?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        420
+      ],
+      "id": "9aed7917-1d5a-415e-8806-c98efd1ffd06",
+      "name": "Probar la agenda"
+    },
+    {
+      "parameters": {
+        "url": "http://localhost:3001/intervenciones/pendientes?forzar=agenda",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        420
+      ],
+      "id": "cb055b7a-6098-4e93-882a-a6b4fa3ed7ae",
+      "name": "Pedir un ensayo"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "pendientes",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        480,
+        300
+      ],
+      "id": "0281a96d-196b-4a66-a1aa-f6919be12375",
+      "name": "Separar"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        700,
+        300
+      ],
+      "id": "611a65a5-fc88-494a-995c-4ee887d17fc9",
+      "name": "Escribir",
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "openai/gpt-oss-120b",
+          "mode": "id"
+        },
+        "options": {
+          "extraBody": "{ \"reasoning_effort\": \"low\" }",
+          "maxTokens": 1500
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        700,
+        520
+      ],
+      "id": "1f661790-0e26-48a7-a041-e9c01edb0b65",
+      "name": "Groq (intervenciones)",
+      "credentials": {
+        "openAiApi": {
+          "id": "wtOczgtPAixNVQqQ",
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:3001/intervenciones/enviar",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "={{ $('Separar').item.json.id }}"
+            },
+            {
+              "name": "texto",
+              "value": "={{ $json.text || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1020,
+        300
+      ],
+      "id": "37dba2dc-dc85-4be2-b703-e166e9ce7074",
+      "name": "Comprobar y mandar"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Cada hora": {
+      "main": [
+        [
+          {
+            "node": "¿Hay algo para decir?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay algo para decir?": {
+      "main": [
+        [
+          {
+            "node": "Separar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Probar la agenda": {
+      "main": [
+        [
+          {
+            "node": "Pedir un ensayo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir un ensayo": {
+      "main": [
+        [
+          {
+            "node": "Separar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separar": {
+      "main": [
+        [
+          {
+            "node": "Escribir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escribir": {
+      "main": [
+        [
+          {
+            "node": "Comprobar y mandar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq (intervenciones)": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Escribir",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Argentina/Tucuman"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "7805c4137a3258d4fdc56282923bbf420d047c23c4ad91e48ffcdcff317e7fc2"
+  },
+  "tags": []
+}
