@@ -78,6 +78,11 @@ test('si la charla fue seria, o el remate nombra a alguien, va sin remate', () =
   for (const extra of [{ seria: true }, { remate: 'Beto sigue sin aprender.' }]) assert.ok(armar(extra).endsWith('21:30.'));
 });
 
+test('un remate repetido no vuelve a salir', () => {
+  assert.ok(armar({}, { remates: ['Van a comer juntos. Lo voy a registrar como un logro.'] }).endsWith('21:30.'));
+  assert.ok(armar({}, { remates: ['Otro remate.'] }).endsWith('un logro.'));
+});
+
 test('se saca lo inventado y a quien no aparece en la charla', () => {
   const puntos = [
     { tema: 'Plata', texto: 'Beto pone $9000 para la cena' },

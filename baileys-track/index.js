@@ -823,11 +823,12 @@ async function responderResumen({ msg, chat, texto, pedido, citadoWaId }) {
       const notas = await Promise.all(partes.map((t, i) => pedirAlModelo(promptParte(t, { parte: i + 1, partes: partes.length }))));
       cuerpo = [dias, ...notas.map((n, i) => `PARTE ${i + 1}\n${n}`)].filter(Boolean).join('\n\n').slice(0, 13000);
     }
-    const prompt = promptResumen(cuerpo, { pedido: texto, etiqueta: p.etiqueta, mensajes: p.mensajes, conNotas, remates: rematesDe(memoria.resumenesMandados(chat)) });
+    const remates = rematesDe(memoria.resumenesMandados(chat));
+    const prompt = promptResumen(cuerpo, { pedido: texto, etiqueta: p.etiqueta, mensajes: p.mensajes, conNotas, remates });
     const personas = grupoEnCache(chat)?.participants.map((x) => memoria.nombreDe(normalizeJid(x.id)) || memoria.nombrePorNumero(jidToNumber(x.id))).filter(Boolean) || [];
     let mensaje = null;
     for (let intento = 0; intento < 2 && !mensaje; intento++) {
-      mensaje = mensajeResumen(await pedirAlModelo(prompt), { fuente: `${dias}\n${charla}`, personas, aviso: p.aviso });
+      mensaje = mensajeResumen(await pedirAlModelo(prompt), { fuente: `${dias}\n${charla}`, personas, aviso: p.aviso, remates });
     }
     if (!mensaje) throw new Error('la respuesta no vino con el formato pedido');
 

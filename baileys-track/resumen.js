@@ -171,9 +171,10 @@ function leerJSON(texto) {
 
 /**
  * El mensaje final, o null si la respuesta no sirve. fuente: la charla que leyó;
- * personas: los nombres del grupo, para no nombrar a alguien que no aparece en la charla.
+ * personas: los nombres del grupo, para no nombrar a alguien que no aparece en la charla;
+ * remates: los últimos que usó (si repite uno, va sin remate).
  */
-export function mensajeResumen(respuesta, { fuente, personas = [], aviso = '' } = {}) {
+export function mensajeResumen(respuesta, { fuente, personas = [], aviso = '', remates = [] } = {}) {
   const datos = leerJSON(respuesta);
   if (!datos) return null;
   const dicho = normalizar(fuente.normalize('NFKC')).replace(/\s+/g, ' ');
@@ -211,7 +212,8 @@ export function mensajeResumen(respuesta, { fuente, personas = [], aviso = '' } 
   const conPendiente = sirve(pendiente) && !/^(?:nada|ningun|no (?:hay|quedo))/.test(normalizar(pendiente)) && (pendiente.match(/\d+/g) || []).every(enLaCharla);
 
   const remate = enRenglon(datos.remate, 140).replace(/[¡!]+/g, '');
-  const conRemate = datos.seria !== true && sirve(remate) && !personas.some((p) => { const n = normalizar(limpiarNombre(p)).split(' ')[0]; return n.length >= 3 && new RegExp(`\\b${n}\\b`).test(normalizar(remate)); });
+  const repetido = remates.some((r) => normalizar(r) === normalizar(conPunto(remate)));
+  const conRemate = datos.seria !== true && sirve(remate) && !repetido && !personas.some((p) => { const n = normalizar(limpiarNombre(p)).split(' ')[0]; return n.length >= 3 && new RegExp(`\\b${n}\\b`).test(normalizar(remate)); });
 
   const lista = [...puntos.map((p) => `• *${p.tema}:* ${p.texto}`), ...(conPendiente ? [`• *Quedó abierto:* ${conPunto(pendiente)}`] : [])];
   return [aviso && `(${aviso})`, `*En general:* ${conPunto(general)}`, lista.join('\n'), conRemate && conPunto(remate)].filter(Boolean).join('\n\n');
