@@ -8,19 +8,20 @@
 
 import { normalizar, recortar } from './memoria.js';
 
-// Groq deja 8.000 tokens por minuto y por pedido. Esta charla, con su jerga, da entre 2,4 y
-// 2,8 caracteres por token: 13.000 caracteres son como mucho 5.400, y queda lugar para las
-// instrucciones (1.100) y la respuesta (1.200 reservados en n8n).
-export const MAXIMO_POR_PEDIDO = 13000;
-export const MAXIMO_PARTES = 5;
-export const tokensDe = (texto) => Math.ceil(texto.length / 2.6) + 500;
+// Los escribe Qwen, que en el plan gratis de Groq tiene su propio cupo: 7.000 tokens de entrada y
+// 1.000 de salida por minuto. Así un resumen no le saca lugar a las respuestas de CaDI. Con charlas
+// reales entendió mejor la jerga que gpt-oss-120b (vago) y que gpt-oss-20b (inventaba). Va sin
+// razonar, que no le entra en la salida, y con poca temperatura para que no invente palabras.
+const QWEN = 'qwen/qwen3.8-27b';
+export const AJUSTES = { modelo: QWEN, respaldo: QWEN, esfuerzo: 'none', extra: { reasoning_effort: 'none', temperature: 0.2 }, maxTokens: 600 };
+export const LIMITE_POR_MINUTO = 7000;
+// Unos 3,3 caracteres por token. El piso es por la salida: 300 tokens de 1.000 pesan como 2.100 de 7.000
+export const tokensDe = (texto) => Math.max(2100, Math.ceil(texto.length / 3));
 
-// Cada modelo tiene su propio límite por minuto: las notas van al chico y así el grande queda
-// libre para el resumen, que es donde más se nota. Viajan con cada pedido (ver el workflow).
-const GRANDE = 'openai/gpt-oss-120b';
-const CHICO = 'openai/gpt-oss-20b';
-export const PARA_NOTAS = { modelo: CHICO, respaldo: GRANDE, esfuerzo: 'low', maxTokens: 1200 };
-export const PARA_RESUMEN = { modelo: GRANDE, respaldo: CHICO, esfuerzo: 'medium', maxTokens: 2400 };
+// En tramos cortos se equivoca menos con quién dijo qué. Un día entero va en 5 más largos
+const TRAMO = 4500;
+const MAXIMO_PARTES = 5;
+export const MAXIMO_CHARLA = 65000;
 
 // "resumen de hoy y armá una encuesta": necesita las herramientas, va por el camino de siempre
 const OTRA_COSA_MAS = /\b(?:y|ademas|despues|tambien) (?:(?:me|nos|les|le) )?(?:hace|arma|crea|manda|busca|anota|guarda|recorda|pone|etiqueta|genera|saca|agenda|dibuja)(?:me|nos|lo|la|le|les)?\b/;
@@ -65,14 +66,15 @@ export function charlaCompacta(items, hora) {
   return { texto: lineas.join('\n'), autores: [...new Set(nombres.values())] };
 }
 
-/** La charla en partes de hasta "maximo" caracteres, sin cortar renglones */
-export function enPartes(texto, maximo = MAXIMO_POR_PEDIDO) {
+/** La charla en tramos parejos, sin cortar renglones */
+export function enPartes(texto, cuantas = Math.min(MAXIMO_PARTES, Math.ceil(texto.length / TRAMO))) {
+  const lineas = texto.split('\n');
+  // Con el renglón más largo de margen, nunca salen más tramos que los pedidos
+  const tope = Math.ceil(texto.length / cuantas) + Math.max(...lineas.map((l) => l.length)) + 1;
   const partes = [];
   let actual = [];
   let largo = 0;
-  // Parejas: mejor 3 de 10.000 que 2 de 14.000 y un resto
-  const tope = Math.min(maximo, Math.ceil(texto.length / Math.ceil(texto.length / maximo)) + 400);
-  for (const linea of texto.split('\n')) {
+  for (const linea of lineas) {
     if (actual.length && largo + linea.length + 1 > tope) {
       partes.push(actual.join('\n'));
       actual = [];
@@ -91,15 +93,14 @@ const COMO_LEER = `Cómo leerla: cada renglón empieza con el nombre de quien es
 const TAL_CUAL = `Contá los temas como fueron, también los personales o delicados, sin burlarte, sin exagerar y sin avisar que son delicados.`;
 
 /** Para una charla que no entra en un pedido: notas de una parte */
-export const promptParte = (texto, { parte, partes }) => `Este es el tramo ${parte} de ${partes} de la charla de un grupo de WhatsApp. Tomá notas para quien va a escribir el resumen y no la leyó.
+export const promptParte = (texto, { parte, partes }) => `Este es el tramo ${parte} de ${partes} de la charla de un grupo de WhatsApp. Anotá qué pasó, para alguien que va a escribir el resumen y no la leyó.
 
-Separá el tramo en las conversaciones que tuvo, en orden, de 1 a 5. No mezcles dos distintas aunque se crucen los renglones. De cada una, un renglón así:
-- [renglones que ocupó, más o menos] tema: quién empezó y qué dijo, quién le contestó qué, cómo terminó.
+De 2 a 4 renglones, uno por conversación importante, en orden. Cada uno empieza con "- ", usa hasta 45 palabras tuyas y dice quién contó, propuso o reclamó qué, a quién, y qué le contestó esa persona.
 
-- Hasta 45 palabras por renglón, con hechos concretos. Las bromas de una línea y los saludos no van.
-- Si alguien le reclama, critica o le dice a otro que se siente mal tratado, aunque sea con calma, es una conversación aparte: empezá ese renglón con ROCE y contá qué le dijo cada uno al otro.
-- Si algo quedó sin cerrar (un plan, una encuesta, una pregunta), empezá el renglón con PENDIENTE.
-- Fijate bien en el nombre con el que empieza cada renglón: esa persona lo dijo. Si no está claro, no pongas nombres. No inventes ni opines.
+- Elegí las conversaciones más largas y las que importan: reclamos, confidencias, noticias, planes, encuestas. Los saludos, las bromas de una línea y lo que no entiendas no van.
+- Si alguien le reclama o le critica algo a otro en serio, aunque sea con calma, terminá el renglón con (ROCE). Si propusieron un plan o una encuesta, terminalo con (PLAN).
+- El nombre con el que empieza cada renglón es quien lo dijo. Antes de anotar, confirmá quién lo dijo y a quién. Si no está claro, no lo pongas.
+- Solo lo que está escrito: no deduzcas motivos, no completes ni opines, y no mezcles en una frase dos cosas que no tienen que ver.
 - ${TAL_CUAL}
 
 ${COMO_LEER}
@@ -113,15 +114,17 @@ ${texto}`;
  */
 export const promptResumen = (cuerpo, { pedido = '', etiqueta, mensajes, conNotas = false, remates = [] }) => `Sos CaDI, la inteligencia artificial que dirige un grupo de WhatsApp de amigos de Tucumán. Te pidieron un resumen${pedido ? ` con estas palabras: "${recortar(pedido, 200)}"` : ''}. Período: ${etiqueta}, ${mensajes} mensajes. Si piden un tema, a una persona o que sea más corto, hacé caso; el formato es siempre el mismo. Abajo ${conNotas ? 'están las notas de toda la charla, parte por parte y en orden' : 'está la charla entera, en orden'}.
 
-Alguien que no leyó nada tiene que entender qué pasó, quiénes fueron los protagonistas y cómo terminó.
+Alguien que no leyó nada tiene que entender qué pasó y quiénes fueron los protagonistas.
 
-Respondé solo con este JSON, en este orden:
-{"hilos": [{"de_que": "", "frases": ["Nombre: frase textual"], "como_termino": "", "peso": 0}], "general": "", "puntos": [{"tema": "", "texto": ""}], "pendiente": "", "seria": false, "remate": ""}
+Antes de escribir, elegí las conversaciones que cuentan la charla: las más largas y, sobre todo, en las que alguien le reclamó algo a otro${conNotas ? ' (ROCE)' : ''}, contó algo importante o se armó un plan. Si una sigue en varias partes, es una sola. Pensalo breve.
 
-- "hilos": tu borrador, no se publica. Recorré ${conNotas ? 'las notas' : 'la charla'} de principio a fin y anotá de 4 a 8 conversaciones distintas, sin juntar dos aunque se crucen. "frases": 2 o 3 de las que mejor la muestran, copiadas, cada una con quien la dijo. "peso": del 1 al 10; suman los mensajes que ocupó y, sobre todo, si alguien le reclamó algo a otro, hubo una noticia o se armó un plan.
-- "general": una oración de hasta 25 palabras que diga de qué se habló y cómo terminó. No digas "hilo", "debate" ni "el grupo discutió".
-- "puntos": los hilos de más peso, de 2 a 5 y en el orden en que pasaron; uno solo si hubo poca charla. El de más peso va sí o sí. "tema": de 1 a 3 palabras. "texto": 1 o 2 oraciones, hasta 35 palabras.
-- Cada punto sale de las "frases" de ese hilo y cuenta hechos: quién hizo, propuso o reclamó qué, qué le contestaron y en qué quedó. Mal: "Se intercambiaron opiniones sobre las vacaciones, generando debate". Bien: "Ana quiere ir al mar y Leo a la montaña porque es más barato. Quedaron en averiguar precios". Si una frase serviría para cualquier charla, no la pongas.
+Respondé solo con este JSON:
+{"general": "", "puntos": [{"tema": "", "texto": ""}], "pendiente": "", "seria": false, "remate": ""}
+
+- "general": una oración de hasta 25 palabras, como se lo contarías a un amigo que pregunta "¿qué onda el grupo?". Nombrá lo principal, no una lista de temas.
+- "puntos": esas conversaciones, de 2 a 5 y en el orden en que pasaron; uno solo si hubo poca charla. Los roces van sí o sí. "tema": de 1 a 3 palabras. "texto": 1 o 2 oraciones, hasta 35 palabras.
+- Cada punto cuenta hechos: quién hizo, contó, propuso o reclamó qué, y qué le contestaron. Mal: "Se intercambiaron opiniones sobre las vacaciones, sin llegar a un acuerdo". Bien: "Ana quiere ir al mar y Leo a la montaña porque es más barato". Si una frase serviría para cualquier charla, no la pongas.
+- No digas que algo quedó "sin cerrar", "sin acuerdo", "sin resolución" ni "en tono amistoso", y no uses "debate" ni "intercambiaron".
 - "pendiente": planes, encuestas o preguntas que quedaron sin cerrar, con día, hora y lugar si los dicen, copiando los números como están. Vacío si no hay.
 - Escribí en rioplatense, claro y neutral, sin chistes, adjetivos de burla ni opiniones sobre nadie. No digas que la charla fue "un desfile", "un circo" ni cosas así.
 - Nombrá a los protagonistas, y revisá que de verdad lo haya dicho esa persona y a quién se lo dijo. Si no está claro quién fue, no pongas el nombre. No inventes nada ni adivines lo que no entiendas.
@@ -136,13 +139,13 @@ ${cuerpo}`;
 
 // ---------- La respuesta, antes de mandarla ----------
 
-// Sin "@": un resumen no le tiene que sonar el teléfono a nadie
-const enRenglon = (t, max) => recortar(String(t ?? '').replace(/[*_~`]+/g, '').replace(/@(?=\S)/g, '').replace(/^[\s•-]+/, ''), max);
+// Sin "@" (un resumen no le tiene que sonar el teléfono a nadie) ni letras chinas (a Qwen se le escapan)
+const enRenglon = (t, max) => recortar(String(t ?? '').replace(/[*_~`]+/g, '').replace(/[\u3040-\u30ff\u3400-\u9fff]+/g, '').replace(/@(?=\S)/g, '').replace(/^[\s•-]+/, ''), max);
 const conMayuscula = (t) => t && t[0].toUpperCase() + t.slice(1);
 const conPunto = (t) => (/[.!?…)]$/.test(t) ? t : `${t}.`);
 
 function leerJSON(texto) {
-  const t = String(texto ?? '');
+  const t = String(texto ?? '').replace(/<think>[\s\S]*?<\/think>/g, '');
   try {
     return JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1));
   } catch {

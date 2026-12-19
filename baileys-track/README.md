@@ -303,9 +303,13 @@ Groq, sin la personalidad ni las herramientas, que le sacaban lugar a la charla.
 
 - Siempre sale igual: lo general, hasta 5 puntos por tema, lo que quedó abierto y un remate
   de CaDI. Si la charla fue seria, va sin remate.
-- Entran unos 400 mensajes por pedido. Si hay más, se toman notas por partes y después se
-  juntan: CaDI reacciona con 👀 y tarda uno o dos minutos. De los días anteriores que ya
-  tienen su resumen diario (5.2) usa ese resumen.
+- La charla se lee en tramos cortos (hasta 5), se toman notas de cada uno y con eso se escribe
+  el resumen. 400 mensajes tardan entre 5 y 30 segundos; un día entero, uno o dos minutos, y
+  CaDI reacciona con 👀 mientras lee. De los días anteriores que ya tienen su resumen diario
+  (5.2) usa ese resumen.
+- Los escribe `qwen/qwen3.8-27b`, que en Groq tiene cupo aparte: no le sacan lugar a las
+  respuestas. Es un modelo "preview": si Groq lo retira, se cambia en `AJUSTES` (`resumen.js`),
+  sin tocar n8n.
 - No filtra temas: cuenta lo que se habló. Sí descarta las horas, los precios y los nombres
   que no estén en la charla.
 - Si el workflow no está activo o la respuesta no sirve, el pedido va al principal, como antes.

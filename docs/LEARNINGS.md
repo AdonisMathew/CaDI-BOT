@@ -525,8 +525,17 @@ la charla se recortaba a 5.000 caracteres (de 346 mensajes veía 104) mientras e
 decía "abajo va TODO el período", y se pedía "una crónica, nunca una lista".
 Solución (`resumen.js`, `workflow-resumenes.json`): un workflow aparte, sin personalidad ni
 herramientas. Juntando los mensajes seguidos y sin repetir la hora, 400 mensajes ocupan
-unos 11.000 caracteres y entran en un pedido; un día de 1.167 va en 4 partes. El modelo
-devuelve JSON y el bridge le da la forma, así no depende de que respete el formato.
+unos 11.000 caracteres y entran en un pedido. Aun así, leyendo todo de una vez el modelo
+mezclaba quién dijo qué: en tramos de 4.500 caracteres, con notas de cada uno, acierta mucho
+más. El modelo devuelve JSON y el bridge le da la forma.
+Con las mismas charlas, gpt-oss-120b salía vago ("intercambiaron opiniones"), y razonando más
+gastaba toda la salida y no escribía; gpt-oss-20b inventó hechos graves sobre una persona y se
+negó a resumir un tramo. Qwen 3.8 sin razonar y con temperatura 0,2 fue el mejor, y tiene su
+propio cupo: 7.000 tokens de entrada y 1.000 de salida por minuto. Groq cuenta también la
+salida reservada (`maxTokens`), así que reservar de más hace rechazar el pedido.
+Pedir "cómo terminó" llenaba todo de "sin llegar a un acuerdo", y pedir "lo pendiente" al
+tomar notas hacía inventar planes. Mejor prohibir la frase y marcar solo lo que se propuso.
+Probar gasta el cupo diario de CaDI (200.000 tokens por modelo): conviene medirlo antes.
 El recorte elegía los mensajes más largos: quedaban monólogos sueltos y se perdía el hilo.
 Si algo no entra, hay que partirlo o decirle al modelo que falta, nunca que está entero.
 Un ensayo escribió 903 mensajes inventados en la base real: `abrirMemoria` espera un

@@ -54,7 +54,7 @@ import { crearDetectorDeTodos } from './todos.js';
 import { crearDetectorDeAludida } from './aludida.js';
 import { aFormatoWhatsApp, sinDatosInternos } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
-import { charlaCompacta, enPartes, MAXIMO_PARTES, MAXIMO_POR_PEDIDO, mensajeResumen, PARA_NOTAS, PARA_RESUMEN, pideOtraCosaMas, promptParte, promptResumen, rematesDe, tokensDe } from './resumen.js';
+import { AJUSTES, charlaCompacta, enPartes, LIMITE_POR_MINUTO, MAXIMO_CHARLA, mensajeResumen, pideOtraCosaMas, promptParte, promptResumen, rematesDe, tokensDe } from './resumen.js';
 import { crearTurnos } from './turnos.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
 import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
@@ -778,19 +778,27 @@ async function armarContexto({ chat, isGroup, excluirWaId, texto = '', citadoWaI
 
 // ---------- Resúmenes de la charla (ver resumen.js) ----------
 
-async function pedirAlModelo(prompt, ajustes) {
-  const espera = turnos.reservar(tokensDe(prompt));
-  if (espera === null) throw new Error('hay demasiados pedidos seguidos');
+const turnosDeResumen = crearTurnos({ tokensPorMinuto: num(process.env.GROQ_RESUMEN_TOKENS_POR_MINUTO, LIMITE_POR_MINUTO), modelos: 1, descuenta: 1, maxEsperaMs: 240_000 });
+
+async function pedirAlModelo(prompt) {
+  const espera = turnosDeResumen.reservar(tokensDe(prompt));
+  if (espera === null) throw new Error('hay demasiados resúmenes pedidos');
   if (espera > 0) await esperar(espera);
-  const r = await fetch(N8N_RESUMEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(N8N_WEBHOOK_TOKEN ? { 'x-cadi-token': N8N_WEBHOOK_TOKEN } : {}) },
-    body: JSON.stringify({ prompt, ...ajustes }),
-    signal: AbortSignal.timeout(90000),
-  });
-  if (!r.ok) throw new Error(r.status === 404 ? 'el workflow "CaDI - Resúmenes" no está importado o activo en n8n' : `n8n respondió HTTP ${r.status}`);
-  const datos = await r.json();
-  return String((Array.isArray(datos) ? datos[0] : datos)?.text ?? '');
+  for (let intento = 0; ; intento++) {
+    const r = await fetch(N8N_RESUMEN_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(N8N_WEBHOOK_TOKEN ? { 'x-cadi-token': N8N_WEBHOOK_TOKEN } : {}) },
+      body: JSON.stringify({ prompt, ...AJUSTES }),
+      signal: AbortSignal.timeout(90000),
+    });
+    if (!r.ok) throw new Error(r.status === 404 ? 'el workflow "CaDI - Resúmenes" no está importado o activo en n8n' : `n8n respondió HTTP ${r.status}`);
+    const datos = await r.json();
+    const { text, error } = (Array.isArray(datos) ? datos[0] : datos) || {};
+    if (text?.trim()) return text.trim();
+    // La cuenta de tokens es aproximada: si Groq dice que no, se espera un poco más
+    if (!/too many requests|rate limit/i.test(String(error)) || intento >= 5) throw new Error(`el modelo no contestó (${error || 'respuesta vacía'})`);
+    await esperar(8000);
+  }
 }
 
 /**
@@ -799,7 +807,7 @@ async function pedirAlModelo(prompt, ajustes) {
  */
 async function responderResumen({ msg, chat, texto, pedido, citadoWaId }) {
   try {
-    const p = memoria.periodo(chat, pedido, { excluirWaId: msg.key.id, citadoWaId, maxCaracteres: MAXIMO_POR_PEDIDO * MAXIMO_PARTES, maxLinea: 400, conGuardados: true });
+    const p = memoria.periodo(chat, pedido, { excluirWaId: msg.key.id, citadoWaId, maxCaracteres: MAXIMO_CHARLA, maxLinea: 400, conGuardados: true });
     if (!p || (p.conTexto < 3 && !p.guardados.length)) return false;
     const items = p.items.map((it) => (it.omitidos ? it : { ...it, texto: mencionesANombres(it.texto) }));
     const charla = charlaCompacta(items, etiquetaTiempo).texto;
@@ -810,17 +818,16 @@ async function responderResumen({ msg, chat, texto, pedido, citadoWaId }) {
     let cuerpo = charla;
     const conNotas = partes.length > 1 || p.guardados.length > 0;
     if (conNotas) {
-      // Tarda uno o dos minutos: que se note que lo está leyendo
-      sock.sendMessage(chat, { react: { text: '👀', key: msg.key } }).catch(() => {});
-      const notas = await Promise.all(partes.map((t, i) => pedirAlModelo(promptParte(t, { parte: i + 1, partes: partes.length }), PARA_NOTAS)));
-      if (notas.some((n) => !n.trim())) throw new Error('una de las partes volvió vacía');
-      cuerpo = [dias, ...notas.map((n, i) => `PARTE ${i + 1}\n${n.trim()}`)].filter(Boolean).join('\n\n').slice(0, MAXIMO_POR_PEDIDO);
+      // Más de 3 tramos tardan uno o dos minutos: que se note que lo está leyendo
+      if (partes.length > 3) sock.sendMessage(chat, { react: { text: '👀', key: msg.key } }).catch(() => {});
+      const notas = await Promise.all(partes.map((t, i) => pedirAlModelo(promptParte(t, { parte: i + 1, partes: partes.length }))));
+      cuerpo = [dias, ...notas.map((n, i) => `PARTE ${i + 1}\n${n}`)].filter(Boolean).join('\n\n').slice(0, 13000);
     }
     const prompt = promptResumen(cuerpo, { pedido: texto, etiqueta: p.etiqueta, mensajes: p.mensajes, conNotas, remates: rematesDe(memoria.resumenesMandados(chat)) });
     const personas = grupoEnCache(chat)?.participants.map((x) => memoria.nombreDe(normalizeJid(x.id)) || memoria.nombrePorNumero(jidToNumber(x.id))).filter(Boolean) || [];
     let mensaje = null;
     for (let intento = 0; intento < 2 && !mensaje; intento++) {
-      mensaje = mensajeResumen(await pedirAlModelo(prompt, PARA_RESUMEN), { fuente: `${dias}\n${charla}`, personas, aviso: p.aviso });
+      mensaje = mensajeResumen(await pedirAlModelo(prompt), { fuente: `${dias}\n${charla}`, personas, aviso: p.aviso });
     }
     if (!mensaje) throw new Error('la respuesta no vino con el formato pedido');
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { charlaCompacta, enPartes, MAXIMO_POR_PEDIDO, mensajeResumen, nombresCortos, pideOtraCosaMas, promptParte, promptResumen, rematesDe } from '../resumen.js';
+import { charlaCompacta, enPartes, mensajeResumen, nombresCortos, pideOtraCosaMas, promptParte, promptResumen, rematesDe } from '../resumen.js';
 import { detectarPedidoDeResumen } from '../periodo.js';
 import { abrirMemoria, fechaISO, relojLocal } from '../memoria.js';
 
@@ -37,8 +37,9 @@ test('los resúmenes anteriores no llegan al modelo, y lo demás va completo', (
 test('una charla larga se parte sin perder ni cortar renglones', () => {
   const lineas = Array.from({ length: 900 }, (_, i) => `Beto: este es el mensaje número ${i}`);
   const partes = enPartes(lineas.join('\n'));
-  assert.ok(partes.length > 1);
-  assert.ok(partes.every((p) => p.length <= MAXIMO_POR_PEDIDO));
+  assert.equal(partes.length, 5);
+  const largos = partes.map((p) => p.length);
+  assert.ok(Math.max(...largos) < 1.3 * Math.min(...largos), largos.join());
   assert.deepEqual(partes.join('\n').split('\n'), lineas);
   assert.equal(enPartes('corta').length, 1);
 });
