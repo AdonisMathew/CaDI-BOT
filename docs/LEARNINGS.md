@@ -513,3 +513,8 @@ Para contestar "qué hay hoy?" CaDI tenía la búsqueda en internet, pero casi n
 (2 de 101 mensajes). En vez de insistirle al modelo, el bridge reconoce la pregunta y
 le da lo publicado ya leído. Las palabras sueltas no alcanzan para reconocerla: "qué
 banda es esta", "qué plan de celular" y "qué obra social" también la activaban.
+En la prueba salió una feria "en la plaza principal" que era en otra ciudad y del finde
+anterior: la nota ordena por "Actividades en ..." y ese título se perdía, y "el viernes"
+en una nota del sábado es el que ya pasó. Con pocos datos, además, el modelo completó
+"(hasta la noche)" y "(sin costo)". Ahora va la ciudad, cada día acepta solo notas de su
+semana, y el bridge saca esas aclaraciones si la nota no las dice.

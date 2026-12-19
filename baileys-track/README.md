@@ -285,8 +285,9 @@ con el enlace de cada nota. No hay que tocar n8n: viaja como una nota más del c
   venían hablando de eso.
 - Si no hay nada publicado, o no se pudieron leer las páginas, CaDI lo dice.
 - Lo leído sirve por media hora, así varias preguntas seguidas no vuelven a bajar todo.
-- A diferencia de la agenda, la respuesta no se comprueba antes de mandarla: por eso va
-  con el enlace.
+- No nombra lo de hoy que ya empezó (las ferias quedan hasta 2 horas después).
+- La respuesta no se comprueba entera, como la agenda: el bridge solo saca un "(gratis)" o
+  "(hasta ...)" que la nota no diga, y agrega el enlace si preguntaron por un lugar y falta.
 - Para probarlo primero en un grupo, poné su id en `EVENTOS_SOLO_EN`. Vacío vale para todos.
 
 ## 6. Memoria

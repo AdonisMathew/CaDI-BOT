@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { notaDeEventos, pideEventos } from '../preguntas.js';
+import { diaDe, juntarParrafos } from '../agenda.js';
+import { notaDeEventos, pideEventos, revisarRespuesta } from '../preguntas.js';
 
 const HOY = '2026-12-18'; // viernes
 const dias = (t, antes) => pideEventos(t, HOY, antes)?.dias.map((d) => d.iso.slice(8)).join(',') ?? null;
@@ -59,6 +60,26 @@ test('de hoy deja afuera lo que ya empezó, y lo del grupo va primero y sin repe
   for (const si of ['plaza desde las 20', 'sala Sur', 'Muestra del artista', 'Baile hasta', 'Peña']) assert.ok(nota.includes(si), si);
   for (const no of ['Taller', 'pesebres', 'Feria de la mañana', 'sala Oeste']) assert.ok(!nota.includes(no), no);
   assert.ok(notaDeEventos(pideEventos('qué hay hoy?', HOY), { parrafos }, { hoyISO: HOY, hora: 12 }).includes('Taller'));
+});
+
+test('antes de mandarla, saca lo que la nota no dice y agrega el enlace olvidado', () => {
+  const nota = '(aclaración)\nPublicado:\n- (Viernes 18) Feria de emprendedores en la plaza desde las 20. https://diario.example/1\n- (Viernes 18) Show acústico de Ana Ruiz, a las 21.30 en el Bar Norte, gratis y hasta la medianoche. https://diario.example/2';
+  assert.equal(revisarRespuesta('• Feria de emprendedores, 20 h (hasta la noche), plaza (sin costo)\nhttps://diario.example/1\n• Show de Ana Ruiz, 21:30 h, Bar Norte (Calle Uno 380) (gratis)', nota), '• Feria de emprendedores, 20 h, plaza\nhttps://diario.example/1\n• Show de Ana Ruiz, 21:30 h, Bar Norte (Calle Uno 380) (gratis)');
+  const una = '(aclaración)\nEn los lugares:\n- (Viernes 18) después de la medianoche toca Izquierda Cero en José Cuervo. https://diario.example/3';
+  assert.equal(revisarRespuesta('En José Cuervo toca Izquierda Cero después de la medianoche.', una), 'En José Cuervo toca Izquierda Cero después de la medianoche.\nhttps://diario.example/3');
+  assert.equal(revisarRespuesta('De nada. Esto va a mi currículum.', una), 'De nada. Esto va a mi currículum.');
+  assert.equal(revisarRespuesta('No hay nada publicado (por ahora)', '(preguntan qué hay: no hay nada publicado)'), 'No hay nada publicado (por ahora)');
+});
+
+test('no toma notas del finde anterior y dice de qué ciudad es cada cosa', () => {
+  const texto = 'Actividades en Pueblo Lejano\nEl viernes se realizará una Feria Navideña en la plaza principal desde las 20.\nActividades en Yerba Buena\nEl viernes habrá una feria de diseño en el parque desde las 19.';
+  const el18 = [diaDe(HOY)];
+  assert.deepEqual(juntarParrafos([{ texto, url: 'https://diario.example/1', publicada: '2026-12-12T13:00:00-03:00' }], el18), []);
+  const p = juntarParrafos([{ texto, url: 'https://diario.example/1', publicada: '2026-12-17T13:00:00-03:00' }], el18);
+  assert.match(p[0].texto, /^En Yerba Buena: El viernes habrá una feria de diseño/);
+  assert.match(p[1].texto, /^En Pueblo Lejano: El viernes se realizará/);
+  // el viernes ya salen las notas de la semana que viene
+  assert.equal(juntarParrafos([{ texto: 'El martes toca Ana Ruiz a las 21 en el Bar Norte.', publicada: '2026-12-18T10:00:00-03:00' }], [diaDe('2026-12-22')]).length, 1);
 });
 
 test('si no hay nada publicado o no se pudo leer el cine, la nota pide decirlo', () => {
