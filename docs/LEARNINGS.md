@@ -529,8 +529,8 @@ unos 11.000 caracteres y entran en un pedido. Aun así, leyendo todo de una vez 
 mezclaba quién dijo qué: en tramos de 4.500 caracteres, con notas de cada uno, acierta mucho
 más. El modelo devuelve JSON y el bridge le da la forma.
 Con las mismas charlas, gpt-oss-120b salía vago ("intercambiaron opiniones"), y razonando más
-gastaba toda la salida y no escribía; gpt-oss-20b inventó hechos graves sobre una persona y se
-negó a resumir un tramo. Qwen 3.8 sin razonar y con temperatura 0,2 fue el mejor, y tiene su
+gastaba toda la salida y no escribía; gpt-oss-20b mezclaba quién hizo qué, copiaba la charla
+en vez de anotarla y se negó a resumir un tramo. Qwen 3.8 sin razonar y con temperatura 0,2 fue el mejor, y tiene su
 propio cupo: 7.000 tokens de entrada y 1.000 de salida por minuto. Groq cuenta también la
 salida reservada (`maxTokens`), así que reservar de más hace rechazar el pedido.
 Pedir "cómo terminó" llenaba todo de "sin llegar a un acuerdo", y pedir "lo pendiente" al
