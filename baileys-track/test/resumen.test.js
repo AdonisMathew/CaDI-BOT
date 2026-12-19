@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { charlaCompacta, enPartes, mensajeResumen, nombresCortos, pideOtraCosaMas, promptParte, promptResumen, rematesDe } from '../resumen.js';
+import { charlaCompacta, enPartes, mensajeResumen, nombresCortos, promptParte, promptResumen, rematesDe, separarPedido } from '../resumen.js';
 import { detectarPedidoDeResumen } from '../periodo.js';
 import { abrirMemoria, fechaISO, relojLocal } from '../memoria.js';
 
@@ -120,10 +120,15 @@ test('contar lo que CaDI hace no es pedirle un resumen', () => {
   assert.ok(pedido('CaDI resumen'));
 });
 
-test('si además piden otra cosa, va por el camino de las herramientas', () => {
-  assert.ok(pideOtraCosaMas('CaDI resumen de hoy y armá una encuesta'));
-  assert.ok(!pideOtraCosaMas('CaDI resumen de hoy y de ayer'));
-  assert.ok(!pideOtraCosaMas('CaDI resumen de la encuesta'));
+test('un pedido doble se separa, en cualquier orden', () => {
+  const separar = (t) => separarPedido(t, pedido);
+  const a = separar('CaDI resumen de hoy y armá una encuesta');
+  assert.deepEqual([a.resumen, a.resto, a.pedido.etiqueta], ['CaDI resumen de hoy', 'CaDI, armá una encuesta', 'hoy']);
+  const b = separar('CaDI armá una encuesta del finde y después haceme un resumen de hoy');
+  assert.deepEqual([b.resumen, b.resto], ['CaDI, haceme un resumen de hoy', 'CaDI armá una encuesta del finde']);
+  const c = separar('CaDI armá una encuesta y haceme un resumen de hoy');
+  assert.deepEqual([c.resumen, c.resto], ['CaDI, haceme un resumen de hoy', 'CaDI armá una encuesta']);
+  for (const t of ['CaDI resumen de hoy y de ayer', 'CaDI resumen de la encuesta', 'CaDI resumen']) assert.equal(separar(t), null);
 });
 
 test('en varios días usa los resúmenes diarios y no repite esa charla', () => {

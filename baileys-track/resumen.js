@@ -23,9 +23,25 @@ const TRAMO = 4500;
 const MAXIMO_PARTES = 5;
 export const MAXIMO_CHARLA = 65000;
 
-// "resumen de hoy y armá una encuesta": necesita las herramientas, va por el camino de siempre
-const OTRA_COSA_MAS = /\b(?:y|ademas|despues|tambien) (?:(?:me|nos|les|le) )?(?:hace|arma|crea|manda|busca|anota|guarda|recorda|pone|etiqueta|genera|saca|agenda|dibuja)(?:me|nos|lo|la|le|les)?\b/;
-export const pideOtraCosaMas = (texto) => OTRA_COSA_MAS.test(normalizar(texto));
+// "resumen de hoy y armá una encuesta" son dos pedidos. Juntos, el modelo escribía "creé la
+// encuesta" sin usar la herramienta; pedida sola, la crea.
+const OTRA_COSA_MAS = /[\s,.;]+(?:y(?:\s+(?:adem[aá]s|despu[eé]s|tambi[eé]n|de paso))?|adem[aá]s|despu[eé]s|tambi[eé]n)\s+(?=(?:(?:me|nos|les|le)\s+)?(?:hac[eé]|arm[aá]|cre[aá]|mand[aá]|busc[aá]|anot[aá]|guard[aá]|record[aá]|pon[eé]|etiquet[aá]|gener[aá]|sac[aá]|agend[aá]|dibuj[aá])(?:me|nos|lo|la|le|les)?(?!\p{L}))/iu;
+
+/**
+ * Parte un pedido doble: { pedido, resumen, resto }, o null si es uno solo.
+ * detectar(texto): el período si ese texto pide un resumen, o null.
+ */
+export function separarPedido(texto, detectar, nombre = 'CaDI') {
+  const m = OTRA_COSA_MAS.exec(texto);
+  if (!m) return null;
+  const antes = texto.slice(0, m.index).trim();
+  const despues = `${nombre}, ${texto.slice(m.index + m[0].length).trim()}`;
+  const a = detectar(antes);
+  const b = detectar(despues);
+  if (a && !b) return { pedido: a, resumen: antes, resto: despues };
+  if (b && !a) return { pedido: b, resumen: despues, resto: antes };
+  return null;
+}
 
 // ---------- La charla, compacta ----------
 

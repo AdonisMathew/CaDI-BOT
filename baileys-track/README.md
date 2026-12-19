@@ -312,8 +312,9 @@ Groq, sin la personalidad ni las herramientas, que le sacaban lugar a la charla.
   sin tocar n8n.
 - No filtra temas: cuenta lo que se habló. Sí descarta las horas, los precios y los nombres
   que no estén en la charla.
+- Si piden algo más ("resumen de hoy y armá una encuesta"), primero sale el resumen y después
+  lo otro va al principal, solo.
 - Si el workflow no está activo o la respuesta no sirve, el pedido va al principal, como antes.
-  También los que piden algo más ("resumen de hoy y armá una encuesta").
 - Para probarlo primero en un grupo, poné su id en `RESUMENES_SOLO_EN`. Vacío vale para todos.
 
 ## 6. Memoria

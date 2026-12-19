@@ -533,6 +533,8 @@ gastaba toda la salida y no escribía; gpt-oss-20b mezclaba quién hizo qué, co
 en vez de anotarla y se negó a resumir un tramo. Qwen 3.8 sin razonar y con temperatura 0,2 fue el mejor, y tiene su
 propio cupo: 7.000 tokens de entrada y 1.000 de salida por minuto. Groq cuenta también la
 salida reservada (`maxTokens`), así que reservar de más hace rechazar el pedido.
+"Resumen de hoy y armá una encuesta" contestaba "creé la encuesta" sin haberla creado: con dos
+pedidos juntos el modelo no usaba la herramienta. Ahora el bridge los separa.
 Pedir "cómo terminó" llenaba todo de "sin llegar a un acuerdo", y pedir "lo pendiente" al
 tomar notas hacía inventar planes. Mejor prohibir la frase y marcar solo lo que se propuso.
 Probar gasta el cupo diario de CaDI (200.000 tokens por modelo): conviene medirlo antes.

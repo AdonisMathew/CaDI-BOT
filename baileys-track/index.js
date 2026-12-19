@@ -54,7 +54,7 @@ import { crearDetectorDeTodos } from './todos.js';
 import { crearDetectorDeAludida } from './aludida.js';
 import { aFormatoWhatsApp, sinDatosInternos } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
-import { AJUSTES, charlaCompacta, enPartes, LIMITE_POR_MINUTO, MAXIMO_CHARLA, mensajeResumen, pideOtraCosaMas, promptParte, promptResumen, rematesDe, tokensDe } from './resumen.js';
+import { AJUSTES, charlaCompacta, enPartes, LIMITE_POR_MINUTO, MAXIMO_CHARLA, mensajeResumen, promptParte, promptResumen, rematesDe, separarPedido, tokensDe } from './resumen.js';
 import { crearTurnos } from './turnos.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
 import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
@@ -962,14 +962,23 @@ function procesarEntrante(msg, type) {
 
   // Sin await: si n8n tarda, no frena la recepción de los mensajes siguientes
   (async () => {
+    let pedidoTexto = cleanText; // lo que falta contestar: sin el resumen, si ya salió
+
     // Si llegan muchos pedidos juntos, este espera unos segundos. El contexto se
     // arma después de esperar, así incluye lo que CaDI ya contestó a los anteriores
     if (addressedToBot) {
-      const esResumen = isGroup && detectarPedidoDeResumen(cleanText, relojLocal(), { nombre: BOT_NAME });
-      const aparte = esResumen && !pideTodos && !pideOtraCosaMas(cleanText) && (!RESUMENES_SOLO_EN.length || RESUMENES_SOLO_EN.includes(remoteJid));
-      if (aparte && (await responderResumen({ msg, chat: remoteJid, texto: cleanText, pedido: esResumen, citadoWaId: contextInfo.stanzaId || null }))) return;
-      const conDescripcion = isGroup && hablaDeLaDescripcion(cleanText);
-      const conEventos = eventosHabilitados(remoteJid) && pideEventos(cleanText, fechaISO(ahoraSeg()));
+      const detectar = (t) => detectarPedidoDeResumen(t, relojLocal(), { nombre: BOT_NAME });
+      const resumenes = isGroup && !pideTodos && (!RESUMENES_SOLO_EN.length || RESUMENES_SOLO_EN.includes(remoteJid));
+      const pedido = resumenes && detectar(cleanText);
+      if (pedido) {
+        const doble = separarPedido(cleanText, detectar, BOT_NAME);
+        const salio = await responderResumen({ msg, chat: remoteJid, texto: doble?.resumen ?? cleanText, pedido: doble?.pedido ?? pedido, citadoWaId: contextInfo.stanzaId || null });
+        if (salio && !doble) return;
+        if (salio) pedidoTexto = doble.resto;
+      }
+      const esResumen = isGroup && detectar(pedidoTexto);
+      const conDescripcion = isGroup && hablaDeLaDescripcion(pedidoTexto);
+      const conEventos = eventosHabilitados(remoteJid) && pideEventos(pedidoTexto, fechaISO(ahoraSeg()));
       const espera = turnos.reservar((esResumen ? TOKENS_POR_RESUMEN : TOKENS_POR_RESPUESTA) + (conDescripcion ? TOKENS_DESCRIPCION : 0) + (conEventos ? TOKENS_EVENTOS : 0));
       if (espera === null) {
         logger.warn({ chat: remoteJid, messageId: msg.key.id }, '⏳ Demasiados pedidos seguidos: este queda sin contestar');
@@ -996,7 +1005,7 @@ function procesarEntrante(msg, type) {
       chat: remoteJid,
       isGroup,
       excluirWaId: msg.key.id,
-      texto: cleanText,
+      texto: pedidoTexto,
       citadoWaId: contextInfo.stanzaId || null, // "CaDI resumen desde acá", respondiendo a un mensaje
       paraCaDI: addressedToBot,
     });
@@ -1007,7 +1016,7 @@ function procesarEntrante(msg, type) {
       chatId: remoteJid,
       from: senderJid,
       senderJid,
-      text: cleanText,
+      text: pedidoTexto,
       addressedToBot,
       isAdmin,
       mentionedJids,
