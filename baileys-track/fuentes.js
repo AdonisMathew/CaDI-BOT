@@ -119,6 +119,12 @@ export const PARA_HOY = {
   ],
 };
 
+// Para cuando preguntan en el chat: cualquier día de los próximos
+export const PARA_PREGUNTAS = {
+  secciones: [{ ...SECCIONES[0], maximo: 14 }, ...SECCIONES.slice(1)],
+  listados: [{ url: 'https://agenda.eltucumano.com/', eventos: eventosElTucumano }, LISTADOS[1], PARA_HOY.listados[1]],
+};
+
 // ---------- Leer todo ----------
 
 const abrir = async (pedir, url) => {
@@ -201,11 +207,11 @@ const seEstreno = (pelicula, notas) => {
 };
 
 /**
- * Los estrenos de esta semana en los cines de Tucumán: ["Duna: Parte Tres"]. Las películas
+ * Los cines de Tucumán esta semana: { estrenos: ["Duna: Parte Tres"], enCartel: [...] }. Las películas
  * salen de las carteleras de Cinemacenter y Sunstar; que sean estreno, de las notas de La
  * Gaceta, que cubren también Atlas y Solar (no tienen una cartelera que se pueda leer).
  */
-export async function buscarEstrenos({ hoyISO, pedir = fetch } = {}) {
+export async function buscarCine({ hoyISO, pedir = fetch } = {}) {
   const bytes = async (url) => Buffer.from(await (await abrir(pedir, url)).arrayBuffer());
   const texto = async (url) => (await bytes(url)).toString('utf8');
   const jueves = diaDe(hoyISO, -((diaDe(hoyISO).semana + 3) % 7)).iso; // la semana del cine empieza el jueves
@@ -219,12 +225,15 @@ export async function buscarEstrenos({ hoyISO, pedir = fetch } = {}) {
     return cartel && cartel.hasta >= hoyISO && cartel.desde <= diaDe(hoyISO, 2).iso ? cartel.peliculas : [];
   };
   const [notas, ...carteleras] = await Promise.allSettled([deLaGaceta(), deCinemacenter(), texto(CINE.sunstar).then(peliculasDeSunstar)]);
-  if (notas.status !== 'fulfilled') return [];
   const porTitulo = new Map();
   for (const p of logrados(carteleras).flat()) {
     // La misma película, escrita distinto en cada cine: queda la que tiene los dos puntos
     const anterior = porTitulo.get(claveDe(p));
     if (!anterior || (!anterior.includes(':') && p.includes(':'))) porTitulo.set(claveDe(p), p);
   }
-  return [...porTitulo.values()].filter((p) => seEstreno(p, notas.value));
+  const todas = [...porTitulo.values()];
+  const estrenos = notas.status === 'fulfilled' ? todas.filter((p) => seEstreno(p, notas.value)) : [];
+  return { estrenos, enCartel: todas.filter((p) => !estrenos.includes(p)) };
 }
+
+export const buscarEstrenos = async (opciones) => (await buscarCine(opciones)).estrenos;

@@ -17,14 +17,15 @@ const TODO_EL_FINDE = /\btodo el (?:finde|fin de semana)\b|\btodos los dias\b/;
 // "a las 22", "para las 9", "21.30 h", "de 19 a 23", "desde la medianoche"
 const CON_HORA = /\b(?:a|de|desde|hasta|para|sobre) las? \d{1,2}\b|\b\d{1,2}(?:[.:]\d{2})? ?hs?\b|\b(?:de|entre) \d{1,2}(?:[.:]\d{2})? (?:a|y) \d{1,2}\b(?! (?:de|anos|personas|grados))|\bmedianoche\b|\bmediodia\b/;
 
-// Los lugares a los que va el grupo. Lo que los nombre va primero en la lista para el modelo.
-const LUGARES = [
-  ['José Cuervo', /\bjose cuervo\b/],
-  ['Boris', /\bresto boris\b|\ben boris\b|\bboris \(/],
-  ['Bailunga', /\bbailunga\b/],
-  ['Zap Cine', /\bzap ?cine\b/],
-  ['La Taberna de Saturno', /\btaberna de saturno\b/],
-  ['Bar Irlanda', /\bbar irlanda\b/],
+// Los lugares a los que va el grupo: nombre, cómo lo escriben los diarios y cómo lo dicen en
+// el chat. Lo que los nombre va primero en la lista para el modelo.
+export const LUGARES = [
+  ['José Cuervo', /\bjose cuervo\b/, /\bcuervo\b/],
+  ['Boris', /\bresto boris\b|\ben boris\b|\bboris \(/, /\bboris\b/],
+  ['Bailunga', /\bbailunga\b/, /\bbailunga\b/],
+  ['Zap Cine', /\bzap ?cine\b/, /\bzap ?cine\b/],
+  ['La Taberna de Saturno', /\btaberna de saturno\b/, /\btaberna\b/],
+  ['Bar Irlanda', /\bbar irlanda\b/, /\birlanda\b/],
 ];
 const GUSTOS = [/\bferias?\b/, /\bteatros?\b/];
 const DE_TELE = /\bse emit(?:e|ira)\b|\bel trece\b|\btelefe\b|\bcanal \d|\btelevision\b|\bstreaming\b/;
@@ -91,15 +92,23 @@ function enPartes(linea, maximo) {
   return partes.map((p) => recortar(p, maximo));
 }
 
+// Desde qué fecha una nota puede hablar de ese día. "El viernes" en una nota del sábado es el
+// que ya pasó: para el finde vale desde el lunes de esa semana, y de lunes a jueves, desde el
+// viernes anterior.
+const valeDesde = (dia) => diaDe(dia.iso, -((dia.semana + 6) % 7) - (dia.semana >= 1 && dia.semana <= 4 ? 3 : 0)).iso;
+// Las notas largas se ordenan por ciudad: "Actividades en Graneros"
+const TITULO_CIUDAD = /^(?:actividades|propuestas|eventos|agenda) en (.{3,40})$/i;
+const CERCA = /san miguel|capital|yerba buena|tafi viejo|banda del rio/;
+
 /**
  * Los párrafos de una nota que hablan de algo con horario en los días de la ventana.
  * Devuelve [] si la nota es de otra semana.
  */
-export function parrafosDeNota({ texto, publicada = null }, ventana, { maximo = 480 } = {}) {
-  const lunes = diaDe(ventana.at(-1).iso, -6).iso;
+export function parrafosDeNota({ texto, publicada = null }, dias, { maximo = 480 } = {}) {
   const ms = publicada ? Date.parse(publicada) : NaN;
   const fechaNota = Number.isNaN(ms) ? null : new Date(ms - 3 * 3600e3).toISOString().slice(0, 10); // hora argentina
-  if (fechaNota && fechaNota < lunes) return [];
+  const ventana = fechaNota ? dias.filter((d) => fechaNota >= valeDesde(d)) : dias;
+  if (!ventana.length) return [];
 
   const salida = [];
   const vistos = new Set();
@@ -112,8 +121,14 @@ export function parrafosDeNota({ texto, publicada = null }, ventana, { maximo = 
     if (nombrados.every((x) => !x.ajenos && x.dias.every((d) => d === fechaNota))) delTitulo = [fechaNota];
   }
   let confirmada = !!fechaNota;
+  let ciudad = null;
   for (const linea of lineas) {
     const n = normalizar(linea);
+    const titulo = TITULO_CIUDAD.exec(linea);
+    if (titulo && !CON_HORA.test(n)) {
+      ciudad = titulo[1].replace(/[.:]$/, '');
+      continue;
+    }
     const { dias, ajenos, conNumero } = diasQueNombra(n, ventana, fechaNota);
     if (conNumero) confirmada = true;
     const empiezaConDia = new RegExp(`^\\W*(?:${SEMANA.join('|')}|todo el fin)`).test(n);
@@ -129,7 +144,7 @@ export function parrafosDeNota({ texto, publicada = null }, ventana, { maximo = 
       const p = normalizar(parte);
       if (!CON_HORA.test(p) || DE_TELE.test(p)) continue;
       const propios = diasQueNombra(p, ventana, fechaNota).dias;
-      salida.push({ dias: propios.length ? propios : suyos, texto: parte });
+      salida.push({ dias: propios.length ? propios : suyos, texto: ciudad ? `En ${ciudad}: ${parte}` : parte, ...(ciudad && !CERCA.test(normalizar(ciudad)) ? { lejos: true } : {}) });
     }
   }
   return confirmada ? salida : [];
@@ -158,7 +173,8 @@ export function juntarParrafos(notas, ventana, { maxCaracteres = 7000 } = {}) {
   for (let i = 0; porNota.some((l) => l[i]); i++) intercalados.push(...porNota.map((l) => l[i]).filter(Boolean));
 
   const porDia = ventana.map(({ iso }) => {
-    const delDia = intercalados.filter((p) => p.dias[0] === iso);
+    const todos = intercalados.filter((p) => p.dias[0] === iso);
+    const delDia = [...todos.filter((p) => !p.lejos), ...todos.filter((p) => p.lejos)]; // lo de otras ciudades, al final
     const gustos = GUSTOS.map((re) => delDia.find((p) => !p.favorito && re.test(normalizar(p.texto))));
     return [...new Set([...delDia.filter((p) => p.favorito), ...gustos.filter(Boolean), ...delDia])];
   });
@@ -183,7 +199,7 @@ export function parrafosDeLugares(notas, dia) {
     .slice(0, 4);
 }
 
-const nombreDeDia = (iso) => `${NOMBRES[diaDe(iso).semana]} ${diaDe(iso).dia}`;
+export const nombreDeDia = (iso) => `${NOMBRES[diaDe(iso).semana]} ${diaDe(iso).dia}`;
 
 const ENTRADA = 'Su directora revisó qué hay para hacer este finde. De nada.';
 
@@ -248,7 +264,7 @@ function respaldaEnLugar(texto, re, { nombre, cuando, lugar }) {
   return !!tramo && loDice(tramo, nombre) && loDice(tramo, lugar) && loDice(CON_HORA.test(tramo) ? tramo : normalizar(texto), cuando);
 }
 
-const ES_GRATIS = /gratis|gratuit|entrada libre/;
+export const ES_GRATIS = /gratis|gratuit|entrada libre/;
 const HORAS = new RegExp(CON_HORA.source, 'g');
 // "Gratis" vale si el párrafo habla de un solo evento; si junta varios, en la oración del plan
 function esGratis(texto, nombre) {
@@ -331,7 +347,7 @@ export function planesVerificados(respuesta, parrafos, { hoyISO, hora = 0, maxim
   return { planes, entrada: entradaDe(datos) };
 }
 
-const enLista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l.at(-1)}` : l[0]);
+export const enLista = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} y ${l.at(-1)}` : l[0]);
 
 // Cada enlace va debajo de su evento; si uno solo sirve para todos, va una vez al final
 function conEnlaces(eventos) {

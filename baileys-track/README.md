@@ -274,6 +274,22 @@ no se puede leer.
 En la descripción, los cumpleaños van debajo de un título que diga "cumple", uno
 por renglón: `Vale 3/3`, `3 de marzo - Vale` o agrupados por mes.
 
+### 5.4 Preguntas sobre qué hay para hacer
+
+"CaDI, qué eventos hay hoy?", "quién toca en Cuervo?", "qué hay el sábado?", "qué se
+estrena en el cine?": el bridge reconoce la pregunta (`preguntas.js`), lee en el momento
+las mismas páginas que la agenda del finde y le pasa a CaDI lo publicado para esos días,
+con el enlace de cada nota. No hay que tocar n8n: viaja como una nota más del contexto.
+
+- Si no dicen el día, mira hoy y los dos días que siguen. "Y el sábado?" también vale si
+  venían hablando de eso.
+- Si no hay nada publicado, o no se pudieron leer las páginas, CaDI lo dice.
+- Lo leído sirve por media hora, así varias preguntas seguidas no vuelven a bajar todo.
+- No nombra lo de hoy que ya empezó (las ferias quedan hasta 2 horas después).
+- La respuesta no se comprueba entera, como la agenda: el bridge solo saca un "(gratis)" o
+  "(hasta ...)" que la nota no diga, y agrega el enlace si preguntaron por un lugar y falta.
+- Para probarlo primero en un grupo, poné su id en `EVENTOS_SOLO_EN`. Vacío vale para todos.
+
 ## 6. Memoria
 
 El bridge guarda **todos** los mensajes de los chats donde está CaDI (no solo

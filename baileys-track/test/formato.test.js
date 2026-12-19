@@ -16,6 +16,11 @@ test('convierte cada negrita de una lista', () => {
   );
 });
 
+test('un asterisco pegado al empezar el renglón, sin pareja, pasa a viñeta', () => {
+  assert.equal(aFormatoWhatsApp('*Arde Luna, 21:30 h\n*Feria, 20 h'), '• Arde Luna, 21:30 h\n• Feria, 20 h');
+  assert.equal(aFormatoWhatsApp('*Viernes 18*\n* Arde Luna\n*Peli Uno* y *Peli Dos*'), '*Viernes 18*\n* Arde Luna\n*Peli Uno* y *Peli Dos*');
+});
+
 test('no toca lo que ya está en formato de WhatsApp ni otros asteriscos', () => {
   for (const t of ['*ya está*', '_cursiva_ y ~tachado~', '2**3 = 8', 'quedó un ** suelto', '** con espacios **', 'una\n**negrita\npartida**']) {
     assert.equal(aFormatoWhatsApp(t), t, t);
