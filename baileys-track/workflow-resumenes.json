@@ -42,12 +42,12 @@
       "parameters": {
         "model": {
           "__rl": true,
-          "value": "openai/gpt-oss-120b",
+          "value": "={{ $('Pedido del bridge').first().json.body.modelo || 'openai/gpt-oss-120b' }}",
           "mode": "id"
         },
         "options": {
-          "extraBody": "{ \"reasoning_effort\": \"low\" }",
-          "maxTokens": 1200
+          "extraBody": "={ \"reasoning_effort\": \"{{ $('Pedido del bridge').first().json.body.esfuerzo || 'low' }}\" }",
+          "maxTokens": "={{ $('Pedido del bridge').first().json.body.maxTokens || 1200 }}"
         }
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
@@ -69,12 +69,12 @@
       "parameters": {
         "model": {
           "__rl": true,
-          "value": "openai/gpt-oss-20b",
+          "value": "={{ $('Pedido del bridge').first().json.body.respaldo || 'openai/gpt-oss-20b' }}",
           "mode": "id"
         },
         "options": {
-          "extraBody": "{ \"reasoning_effort\": \"low\" }",
-          "maxTokens": 1200
+          "extraBody": "={ \"reasoning_effort\": \"{{ $('Pedido del bridge').first().json.body.esfuerzo || 'low' }}\" }",
+          "maxTokens": "={{ $('Pedido del bridge').first().json.body.maxTokens || 1200 }}"
         }
       },
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",

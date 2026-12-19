@@ -26,12 +26,12 @@ test('con dos personas del mismo nombre va el nombre entero', () => {
   assert.deepEqual([...n.values()], ['Carla Gómez', 'Carla Ruiz', 'Beto']);
 });
 
-test('lo grave y los resúmenes anteriores no llegan al modelo', () => {
+test('los resúmenes anteriores no llegan al modelo, y lo demás va completo', () => {
   const { texto } = charlaCompacta(
-    [item(0, 'Carla', 'de chica sufrí groomeo'), item(1, 'Beto', 'vamos al cine'), item(2, 'CaDI', '*En general:* charla de cine.', true)],
+    [item(0, 'Carla', 'empecé terapia'), item(1, 'Beto', 'vamos al cine'), item(2, 'CaDI', '*En general:* charla de cine.', true)],
     hora
   );
-  assert.equal(texto, '(h1)\nBeto: vamos al cine');
+  assert.equal(texto, '(h0)\nCarla: empecé terapia\nBeto: vamos al cine');
 });
 
 test('una charla larga se parte sin perder ni cortar renglones', () => {
@@ -50,7 +50,7 @@ test('los pedidos llevan la charla, las palabras del pedido y los remates usados
   assert.match(p, /"Leí todo\."/);
   assert.ok(p.endsWith('CHARLA\nBeto: hola'));
   assert.match(promptResumen('x', { etiqueta: 'hoy', mensajes: 1, conNotas: true }), /NOTAS\nx$/);
-  assert.match(promptParte('x', { parte: 2, partes: 3 }), /parte 2 de 3/);
+  assert.match(promptParte('x', { parte: 2, partes: 3 }), /tramo 2 de 3/);
 });
 
 const fuente = 'Carla: el sábado a las 21:30 cenamos en lo de Beto\nBeto: dale, pongo $5000\nCarla: "hoy no salgo"';
@@ -77,9 +77,8 @@ test('si la charla fue seria, o el remate nombra a alguien, va sin remate', () =
   for (const extra of [{ seria: true }, { remate: 'Beto sigue sin aprender.' }]) assert.ok(armar(extra).endsWith('21:30.'));
 });
 
-test('se saca lo delicado, lo inventado y a quien no aparece en la charla', () => {
+test('se saca lo inventado y a quien no aparece en la charla', () => {
   const puntos = [
-    { tema: 'Terapia', texto: 'Carla contó que va al psicólogo' },
     { tema: 'Plata', texto: 'Beto pone $9000 para la cena' },
     { tema: 'Viaje', texto: 'Ramiro se va de viaje la otra semana' },
     { tema: 'Cena', texto: 'Cenan el sábado a las 21:30' },
