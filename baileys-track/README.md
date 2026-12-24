@@ -365,6 +365,8 @@ y te avisa qué falta.
 - El modelo no escribe las citas: pone un número, y el bridge pega el mensaje original con quien lo
   dijo de verdad. Una cita que no está en la charla se descarta.
 - Un número, una fecha o un nombre que no estén en el material hacen que se reescriba el premio.
+- Si un premio repite con sus palabras lo que ya dice la cita, o habla de otro, se pide una versión más
+  y queda la mejor.
 - Lo que cuenta **entre** cita y cita no se puede comprobar así: hay que leerlo antes de mandarlo.
 - Lo delicado (muertes, salud, familia) queda afuera y te avisa qué fue. Las puteadas no se tocan.
 

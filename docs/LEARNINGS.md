@@ -565,6 +565,14 @@ que se guarda es el mensaje original con su autor y su hora. Al escribir, pone `
 la puede cambiar. Si usa un número o un nombre que no está en su material, se le devuelve con el motivo.
 Lo que queda sin control es lo que cuenta entre cita y cita, y por eso el borrador lo lee una persona.
 
+**El ejemplo pesa más que la instrucción**
+Problema: al correr los Awards con el modelo de verdad, dos premios se perdieron. Las instrucciones
+pedían los renglones `TITULO`, `TEXTO` y `CIERRE`, pero los ejemplos mostraban el mensaje ya armado, y
+el modelo copió el ejemplo las seis veces, aunque se le avisara que faltaba el título.
+Solución: los ejemplos van escritos con la misma forma que se le pide, y si igual contesta sin
+etiquetas, se entiende. Lo mismo con el contenido: si en el material de alguien está la historia de
+otro, cuenta esa. Conviene darle solo lo que tiene que usar, antes que pedirle que no use el resto.
+
 **Un mes de charla no entra en un día de cupo**
 Problema: 12.000 mensajes son unos 170.000 tokens, casi todo lo que Groq regala por día en ese modelo.
 Leerlos el día 1 dejaba a CaDI sin resúmenes.

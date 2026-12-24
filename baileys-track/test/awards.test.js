@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localASeg } from '../memoria.js';
 import {
-  armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros,
-  material, mesDe, nombresVisibles, premiosFijos, racha, repartir, textoDeRacha, tramosDelDia, ubicarCita,
+  armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, escribirPremio, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros,
+  material, mesDe, nombresVisibles, premiosFijos, promptPremio, racha, repartir, textoDeRacha, tramosDelDia, ubicarCita,
 } from '../awards.js';
 import { EDICIONES } from './charla-inventada.js';
 
@@ -87,6 +87,65 @@ test('el premio se rechaza si inventa', () => {
   assert.match(error('Llevó el termo a un casamiento y lo sentó en la mesa: [C1].', { ejemplos: ['Llevó el termo a un casamiento y lo sentó en la mesa principal.'] }), /otro mes/);
   // Una oración con un número inventado se saca y el resto queda
   assert.equal(armarPremio('TITULO: 🧹 Orden\nTEXTO: Ana mandó 120 mensajes y una promesa: [C1]. Rompió 14 platos.\nCIERRE: NO', plan, mat, { nombres: ['Ana'] }).texto, 'Ana mandó 120 mensajes y una promesa: _"mañana ordeno"_.');
+});
+
+// Cómo contestó el modelo de verdad a la charla inventada, el 24/12
+test('un premio que vino sin etiquetas, con la forma del mensaje, se entiende igual', () => {
+  const plan = { clase: 'persona', personas: ['Fede'] };
+  const mat = material([momento(['Eli', 'Fede'], 'Fede llevó una cubetera y dijo que había venido así de fábrica.', [['Fede', 'nadie dijo cuánto'], ['Caro', 'está todo controlado']])]);
+  const p = armarPremio('🧊 Premio Cubetera\n@Fede\nPidieron hielo y vino una sola, "había venido así de fábrica" [C1].\n[C2]', plan, mat, { nombres: ['Caro', 'Eli', 'Fede'] });
+  assert.deepEqual([p.emoji, p.titulo, p.cierre], ['🧊', 'Premio Cubetera', { texto: 'está todo controlado', nombre: 'Caro' }]);
+  assert.equal(p.texto, 'Pidieron hielo y vino una sola, había venido así de fábrica: _"nadie dijo cuánto"_.');
+  assert.ok(armarPremio('No sé qué poner.', plan, mat).error);
+});
+
+test('pide otra versión si cuenta dos veces lo mismo o habla de otro, y se queda con la mejor', async () => {
+  const plan = { clase: 'persona', personas: ['Beto'], momentos: [momento(['Beto', 'Ana'], 'Beto llegó tarde.', [['Beto', 'me quedé dormido con las zapatillas puestas'], ['Ana', 'son las 12 y media']])] };
+  const con = (...textos) => {
+    const prompts = [];
+    const pedir = async (p) => { prompts.push(p); return textos[prompts.length - 1]; };
+    return escribirPremio(plan, { mes: { nombre: 'diciembre' }, cuentas: { personas: new Map() }, usadas: new Set(), ejemplos: [], titulos: [], nombres: ['Ana', 'Beto'], pedir }).then((premio) => ({ premio, prompts }));
+  };
+  const repetido = 'TITULO: 👟 Premio Zapatilla\nTEXTO: Amaneció dormido con las zapatillas puestas [C1].\nCIERRE: NO';
+  const bueno = 'TITULO: 👟 Premio Zapatilla\nTEXTO: Dio su versión pasada la medianoche: [C1].\nCIERRE: [C2]';
+  const a = await con(repetido, bueno);
+  assert.equal(a.prompts.length, 2);
+  assert.match(a.prompts[1], /lo mismo que dice la cita \[C1\]/);
+  assert.match(a.premio.texto, /^Dio su versión/);
+  const b = await con(repetido, 'cualquier cosa');
+  assert.match(b.premio.texto, /^Amaneció dormido/); // peor es nada
+  const c = await con('TITULO: 👟 Premio\nTEXTO: Ana miró el reloj y lo dejó escrito: [C2].\nCIERRE: NO', bueno);
+  assert.match(c.prompts[1], /el premio es de Beto/);
+});
+
+test('los ejemplos van con la forma en que tiene que contestar', async () => {
+  const [ejemplo] = ejemplosDe(EDICIONES.map(leerEdicion));
+  const p = promptPremio({ clase: 'persona', personas: ['Ana'] }, { texto: '' }, { mes: { nombre: 'diciembre' }, ejemplos: [ejemplo] });
+  assert.match(p, /TEXTO: 340 mensajes: 1 de cada 4\. Quiso cobrar entrada para tomar de su termo: \[C1\]\. Juntó dos caramelos y un botón\.\nCIERRE: \[C2\]/);
+  assert.ok(!p.includes('@Ana'));
+});
+
+test('cada uno cuenta lo suyo: las citas de una historia son de su protagonista', () => {
+  const llegada = momento(['Beto', 'Ana'], 'Beto prometió llegar temprano.', [['Beto', 'llego a las 9'], ['Ana', 'nunca llegaste']]);
+  const otros = ['Ana', 'Ana', 'Beto'].map((n, i) => momento([n], `Cosa ${i}.`, [[n, `frase número ${i}`]]));
+  const pelea = momento(['Ana', 'Beto', 'Caro'], 'Discutieron y Caro cerró.', [['Ana', 'mal'], ['Beto', 'peor'], ['Caro', 'los dos']], { tipo: 'pelea', puntos: 5 });
+  const moto = momento(['Caro'], 'A Caro se le rompió la moto.', [['Caro', 'chau moto']]);
+  const personas = new Map(['Ana', 'Beto', 'Gabi'].map((n) => [n, { mensajes: 60, datos: [] }]));
+  const filas = [fila('Gabi', 'vi una llama con bufanda', t(4, 9)), fila('Gabi', 'mi teléfono es 0000000000 por las dudas', t(5, 9))];
+  const plan = repartir({ momentos: [llegada, ...otros, pelea, moto], cuentas: { personas }, ediciones: EDICIONES.map(leerEdicion), filas });
+  const de = (n) => plan.find((p) => p.clase === 'persona' && p.personas[0] === n).momentos.find((m) => m.que === llegada.que).citas.map((c) => c.nombre);
+  assert.deepEqual([de('Ana'), de('Beto')], [['Ana'], ['Beto', 'Ana']]);
+  assert.deepEqual(plan.find((p) => p.clase === 'duelo').personas, ['Ana', 'Beto']);
+  assert.deepEqual(plan.find((p) => p.clase === 'memoria').momentos, [moto]);
+  // Gabi no quedó en ningún momento, pero su línea no falta
+  assert.deepEqual(plan.find((p) => p.clase === 'corresponsal').momentos.flatMap((m) => m.citas.map((c) => c.texto)), ['vi una llama con bufanda']);
+});
+
+test('una hora que nadie dijo se saca sin perder lo que pasó', () => {
+  const filas = [fila('Caro', 'hoy cocino yo', t(5, 9, 26)), fila('Beto', 'me quedé dormido', t(6, 0, 55))];
+  const que = (texto) => leerMomentos(`MOMENTO: ${texto}\nGENTE: Beto\nCITA: Beto: me quedé dormido`, { dia: '2026-12-05', filas })[0].que;
+  assert.equal(que('Beto prometió salir a las 09:26 pero se quedó dormido.'), 'Beto prometió salir pero se quedó dormido.');
+  assert.equal(que('Beto avisó a las 00:55 que "se durmió".'), 'Beto avisó a las 00:55 que se durmió.');
 });
 
 test('lee los Awards de otros meses y sigue las rachas', () => {
