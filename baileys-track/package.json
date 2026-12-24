@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node index.js",
     "importar": "node importar-chat.js",
+    "probar-awards": "node probar-awards.js",
     "test": "node --test"
   },
   "keywords": [],

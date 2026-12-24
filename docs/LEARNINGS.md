@@ -556,3 +556,24 @@ todavía en `cadi.db-wal`. `VACUUM INTO` saca la copia completa sin frenar nada:
 mensajes inventados tardó menos de un segundo.
 Las filas no se comparan por `id`: SQLite puede volver a dar el de una fila borrada, y una nota
 nueva habría pasado por la vieja.
+
+**Que un modelo chico escriba con citas sin inventarlas**
+Problema: el mensaje de fin de mes del grupo (los Awards) vive de citas textuales y de conteos, y un
+modelo gratis corrige las faltas de ortografía, le pone a uno lo que dijo otro y redondea números.
+Solución (`awards.js`, con pruebas): el modelo copia la cita solo para que el bridge la encuentre, y lo
+que se guarda es el mensaje original con su autor y su hora. Al escribir, pone `[C3]` donde va: así no
+la puede cambiar. Si usa un número o un nombre que no está en su material, se le devuelve con el motivo.
+Lo que queda sin control es lo que cuenta entre cita y cita, y por eso el borrador lo lee una persona.
+
+**Un mes de charla no entra en un día de cupo**
+Problema: 12.000 mensajes son unos 170.000 tokens, casi todo lo que Groq regala por día en ese modelo.
+Leerlos el día 1 dejaba a CaDI sin resúmenes.
+Solución (`awards-mes.js`): cada día se lee cuando termina y se guardan los momentos que valen. El día 1
+solo hay que escribir. Un "día" va de 6 a 6, para que una noche que termina de madrugada no se parta.
+
+**Saber qué falta cuando la compu estuvo apagada**
+Problema: al reconectar, WhatsApp manda mensajes atrasados, pero nada dice si son todos.
+Solución (`exportado.js`): anotar cuándo no hubo conexión y pedir el chat exportado, que sí está entero.
+Compararlo tiene su vuelta: el exportado no trae segundos, usa los nombres de la agenda y no los de
+WhatsApp, y escribe distinto las etiquetas y los archivos. Se emparejan por minuto y por las letras del
+texto, y de esas parejas sale quién es quién. Un chat que casi no coincide se rechaza.

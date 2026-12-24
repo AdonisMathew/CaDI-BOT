@@ -27,6 +27,7 @@ nunca con tu número personal ni con el chip de Cloud API que ya tenés andando.
 | Imágenes con IA | todos (con topes diarios) | "CaDI, hacé una imagen de un robot tomando mate" |
 | Datos de la descripción del grupo (cumpleaños, alias, direcciones) | todos | "CaDI, ¿cuál es el alias de Ana?" |
 | Saludar cumpleaños, mandar planes para el finde y avisar entre semana si hay algo en los lugares del grupo | nadie lo pide: lo hace sola | ver 5.3 |
+| Armar los CADI Awards del mes y publicarlos | nadie lo pide: el 1 le manda el borrador al dueño, que decide | ver 5.6 |
 | Buscar en internet | todos | "CaDI, ¿cómo está el clima?" (asume Tucumán) |
 | Sacar gente, cambiar quién escribe, borrar notas | solo admins (`ADMIN_JIDS`) | "CaDI, sacá a @Juan" |
 | Hablarle por privado | solo admins y `PRIVADO_PERMITIDOS` | al resto le contesta una negativa y te avisa |
@@ -323,6 +324,66 @@ Groq, sin la personalidad ni las herramientas, que le sacaban lugar a la charla.
   tenés en otra, cargala en `N8N_RESUMEN_URL`. Si usás `N8N_WEBHOOK_TOKEN`, también lo manda acá:
   podés poner la misma credencial Header Auth en **Pedido del bridge**.
 
+### 5.6 CADI Awards: los premios de fin de mes
+
+Del 1 al 10 de cada mes, CaDI le manda al dueño (`AVISOS_JID`) por privado el borrador de los
+Awards del mes que terminó. Al grupo van solo cuando él contesta *mandá los awards*, con cada
+premiado etiquetado. No hay que importar nada en n8n: usa el workflow de los resúmenes (5.5).
+
+**Activarlo:**
+
+1. En el `.env`, poné en `AWARDS_GRUPO` el id del grupo (sale de <http://localhost:3001/grupos>) y en
+   `AWARDS_ENSAYO` el del grupo de prueba. Mientras haya ensayo, nada llega al grupo real.
+2. Reiniciá el bridge: `pm2 restart cadi-bridge`.
+3. Escribile a CaDI por privado `awards`: te dice cuántos mensajes tiene, cuánto leyó, si falta charla
+   y qué Awards de otros meses encontró en su memoria.
+4. Cuando te guste cómo salen, borrá el valor de `AWARDS_ENSAYO` y reiniciá.
+
+**Lo que le podés contestar por privado:**
+
+| Mensaje | Qué hace |
+|---|---|
+| `mandá los awards` | Los publica. Una sola vez por mes |
+| `awards` | Cómo viene el mes |
+| `awards de prueba` | Un ensayo con lo que leyó hasta hoy. Nunca va al grupo real |
+| `awards sin 3` (o `sin 3 y 5`) | Saca esos premios |
+| `awards sumá la fiesta del 31/10` | Busca eso en la charla del mes y escribe un premio |
+| `awards de nuevo` | Los escribe otra vez |
+| `awards con lo que hay` | No espera el chat exportado |
+| el borrador entero, corregido | Usa ese texto tal cual |
+
+**El mes completo.** CaDI no ve lo que se escribe con la compu apagada: al volver, WhatsApp le manda
+los mensajes atrasados, pero no hay forma de saber si son todos. Por eso anota cuándo estuvo
+desconectada y, si al cerrar el mes puede faltar algo, te lo dice y te pide el chat exportado. En el
+teléfono: el grupo → **Exportar chat → Sin archivos**, y le mandás ese archivo (`.txt` o `.zip`) por
+privado, como documento. Suma solo lo que no tenía. Si no se lo mandás, a los 3 días los arma igual
+y te avisa qué falta.
+
+**Cómo evita inventar** ([`awards.js`](./awards.js)):
+
+- Los números los cuenta el código: mensajes, récords, muletilla, palabra del mes, quién entró y salió.
+- El modelo no escribe las citas: pone un número, y el bridge pega el mensaje original con quien lo
+  dijo de verdad. Una cita que no está en la charla se descarta.
+- Un número, una fecha o un nombre que no estén en el material hacen que se reescriba el premio.
+- Lo que cuenta **entre** cita y cita no se puede comprobar así: hay que leerlo antes de mandarlo.
+- Lo delicado (muertes, salud, familia) queda afuera y te avisa qué fue. Las puteadas no se tocan.
+
+**El tono y las rachas** ("tricampeona") salen de los Awards de otros meses que están en la memoria
+del grupo: en el código no hay nombres ni premios. Lo que va anotando queda en `data/awards/`, en tu
+compu. No entra en la copia de seguridad: si se pierde, se vuelve a leer del mes.
+
+**El cupo.** Leer un mes entero son unos 170.000 tokens, y Groq regala 200.000 por día en ese modelo.
+Por eso lee cada día cuando termina (2 o 3 pedidos) y, si tiene que ponerse al día, no pasa de
+`AWARDS_PEDIDOS_DIA` (30). Si alguien pide un resumen, los Awards esperan.
+
+**Para ver cómo escribe el modelo sin usar la charla del grupo**, con n8n andando:
+
+```bash
+node probar-awards.js
+```
+
+Usa un mes inventado, no manda nada y no toca la memoria. Tarda unos 10 minutos.
+
 ## 6. Memoria
 
 El bridge guarda **todos** los mensajes de los chats donde está CaDI (no solo
@@ -433,7 +494,7 @@ Lo que pasa desde que CaDI está en el grupo ya queda guardado solo. Para lo
 anterior, se importa **una sola vez** el chat exportado:
 
 1. En tu teléfono: el grupo → **⋮ → Más → Exportar chat → Sin archivos**.
-   Guardá el `.txt` en la compu (si viene en un `.zip`, descomprimilo).
+   Guardá el archivo en la compu (si viene en un `.zip`, va así).
 2. Con el bridge corriendo, desde esta carpeta:
 
    ```bash

@@ -13,7 +13,8 @@
 //   6. Servidor HTTP: lo que n8n llama para actuar (se crea UNA sola vez)
 //   7. Vigilancia y arranque
 //
-// Módulos aparte: memoria.js (base SQLite), respaldo.js (su copia de seguridad), servicios.js
+// Módulos aparte: memoria.js (base SQLite), respaldo.js (su copia de seguridad), awards.js y
+// awards-mes.js (los premios de fin de mes), servicios.js
 // (imágenes y mapas) y privado.js (quién puede hablarle por privado y las dos caras, número y LID, de cada persona).
 
 import 'dotenv/config';
@@ -28,6 +29,7 @@ import makeWASocket, {
   normalizeMessageContent,
   getContentType,
   generateWAMessageFromContent,
+  downloadMediaMessage,
   proto,
 } from 'baileys';
 import {
@@ -54,9 +56,11 @@ import { crearDetectorDeTodos } from './todos.js';
 import { crearDetectorDeAludida } from './aludida.js';
 import { aFormatoWhatsApp, sinDatosInternos } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
-import { AJUSTES, charlaCompacta, enPartes, LIMITE_POR_MINUTO, MAXIMO_CHARLA, mensajeResumen, promptParte, promptResumen, rematesDe, separarPedido, tokensDe } from './resumen.js';
+import { charlaCompacta, enPartes, LIMITE_POR_MINUTO, MAXIMO_CHARLA, mensajeResumen, promptParte, promptResumen, rematesDe, separarPedido } from './resumen.js';
+import { crearPedidos } from './modelo.js';
 import { crearTurnos } from './turnos.js';
 import { ajustesDeRespaldo, programarRespaldo } from './respaldo.js';
+import { crearAwards } from './awards-mes.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
 import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
 import { buscarCine, buscarEstrenos, buscarNotas, PARA_HOY, PARA_PREGUNTAS } from './fuentes.js';
@@ -129,6 +133,9 @@ const INTERVENCIONES_ENSAYO = listaDeJids(process.env.INTERVENCIONES_ENSAYO).fin
 // Adónde van las pruebas a mano ("Probar la agenda"), también cuando ya no se ensaya
 const INTERVENCIONES_PRUEBA = INTERVENCIONES_ENSAYO || listaDeJids(process.env.INTERVENCIONES_PRUEBA).find((j) => j.endsWith('@g.us')) || null;
 const turnos = crearTurnos({ tokensPorMinuto: num(process.env.GROQ_TOKENS_POR_MINUTO, 8000) });
+// Awards de fin de mes: de qué grupo salen. Con un grupo de ensayo, se publican ahí (ver awards-mes.js)
+const AWARDS_GRUPO = listaDeJids(process.env.AWARDS_GRUPO).find((j) => j.endsWith('@g.us')) || null;
+const AWARDS_ENSAYO = listaDeJids(process.env.AWARDS_ENSAYO).find((j) => j.endsWith('@g.us')) || null;
 const RESUMEN_MAX_CARACTERES = num(process.env.RESUMEN_MAX_CARACTERES, 12000); // por pedido a Groq
 const MEMORIA_DIAS = num(process.env.MEMORIA_DIAS, 0); // 0 = no borrar nunca
 
@@ -779,34 +786,15 @@ async function armarContexto({ chat, isGroup, excluirWaId, texto = '', citadoWaI
 
 // ---------- Resúmenes de la charla (ver resumen.js) ----------
 
-const turnosDeResumen = crearTurnos({ tokensPorMinuto: num(process.env.GROQ_RESUMEN_TOKENS_POR_MINUTO, LIMITE_POR_MINUTO), modelos: 1, descuenta: 1, maxEsperaMs: 240_000 });
-
-async function pedirAlModelo(prompt) {
-  const espera = turnosDeResumen.reservar(tokensDe(prompt));
-  if (espera === null) throw new Error('hay demasiados resúmenes pedidos');
-  if (espera > 0) await esperar(espera);
-  for (let intento = 0; ; intento++) {
-    const r = await fetch(N8N_RESUMEN_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(N8N_WEBHOOK_TOKEN ? { 'x-cadi-token': N8N_WEBHOOK_TOKEN } : {}) },
-      body: JSON.stringify({ prompt, ...AJUSTES }),
-      signal: AbortSignal.timeout(90000),
-    });
-    if (!r.ok) throw new Error(r.status === 404 ? 'el workflow "CaDI - Resúmenes" no está importado o activo en n8n' : `n8n respondió HTTP ${r.status}`);
-    const datos = await r.json();
-    const { text, error } = (Array.isArray(datos) ? datos[0] : datos) || {};
-    if (text?.trim()) return text.trim();
-    // La cuenta de tokens es aproximada: si Groq dice que no, se espera un poco más
-    if (!/too many requests|rate limit/i.test(String(error)) || intento >= 5) throw new Error(`el modelo no contestó (${error || 'respuesta vacía'})`);
-    await esperar(8000);
-  }
-}
+const pedirAlModelo = crearPedidos({ url: N8N_RESUMEN_URL, token: N8N_WEBHOOK_TOKEN, tokensPorMinuto: num(process.env.GROQ_RESUMEN_TOKENS_POR_MINUTO, LIMITE_POR_MINUTO) });
+let resumenesEnCurso = 0; // los Awards usan el mismo modelo y esperan a que termine
 
 /**
  * Contesta un pedido de resumen con la charla entera. Devuelve false si no pudo: en ese caso
  * el pedido sigue por el camino de siempre.
  */
 async function responderResumen({ msg, chat, texto, pedido, citadoWaId }) {
+  resumenesEnCurso++;
   try {
     const p = memoria.periodo(chat, pedido, { excluirWaId: msg.key.id, citadoWaId, maxCaracteres: MAXIMO_CHARLA, maxLinea: 400, conGuardados: true });
     if (!p || (p.conTexto < 3 && !p.guardados.length)) return false;
@@ -843,13 +831,92 @@ async function responderResumen({ msg, chat, texto, pedido, citadoWaId }) {
   } catch (err) {
     logger.warn({ motivo: err.message }, 'El resumen no salió por su camino; va por el de siempre');
     return false;
+  } finally {
+    resumenesEnCurso--;
   }
+}
+
+// ---------- Awards de fin de mes (ver awards.js y awards-mes.js) ----------
+
+const esDelDueño = (ids) => !!AVISOS_JID && identidades.expandir(AVISOS_JID).some((id) => ids.includes(id));
+
+async function mandarAwards(jid, texto, etiquetas = {}) {
+  if (!(await esperarConexion())) throw new Error('WhatsApp está desconectado');
+  let text = texto;
+  const mentions = new Set();
+  // "@Ana" -> etiqueta real, como cuando se la elige de la lista. Quien no está en ese grupo (el de
+  // prueba, o porque se fue) queda con el nombre escrito
+  const integrantes = jid.endsWith('@g.us') ? (await obtenerGrupo(jid)).participants.map((p) => normalizeJid(p.id)) : [];
+  const esta = ([, quien]) => identidades.expandir(quien).some((id) => integrantes.includes(id));
+  for (const [nombre, quien] of Object.entries(etiquetas).filter(esta).sort((a, b) => b[0].length - a[0].length)) {
+    text = text.replace(new RegExp(`@${escaparRegex(nombre)}(?![\\p{L}\\p{N}])`, 'gu'), () => {
+      mentions.add(quien);
+      return `@${jidToNumber(quien)}`;
+    });
+  }
+  const result = await conTimeout(sock.sendMessage(jid, mentions.size ? { text, mentions: [...mentions] } : { text }), 30000, 'sendMessage (awards)');
+  recordarEnviado(result);
+  guardarDeCaDI(jid, result, text);
+}
+
+const awards =
+  AWARDS_GRUPO && AVISOS_JID && memoria.activa
+    ? crearAwards({
+        memoria,
+        logger,
+        grupo: AWARDS_GRUPO,
+        ensayo: AWARDS_ENSAYO,
+        pedirAlModelo,
+        alDueño: (texto) => mandarAwards(AVISOS_JID, texto),
+        alGrupo: mandarAwards,
+        conectado: () => conectado,
+        ocupado: () => resumenesEnCurso > 0,
+        hayExcluidos: MEMORIA_EXCLUIR.size > 0,
+        maximo: num(process.env.AWARDS_PREMIOS, 9),
+        tope: { pedidos: num(process.env.AWARDS_PEDIDOS_DIA, 30) },
+      })
+    : null;
+if (AWARDS_GRUPO && !awards) logger.warn('🏆 Awards apagados: hacen falta la memoria y un dueño (AVISOS_JID o ADMIN_JIDS)');
+if (awards) {
+  setInterval(() => awards.revisar().catch((err) => logger.error({ motivo: err.message }, '🏆 Error en los Awards')), 90_000).unref();
+  logger.info(`🏆 Awards activos${AWARDS_ENSAYO ? ' (en ensayo: se publican en el grupo de prueba)' : ''}`);
+}
+
+// Quién entró, quién salió y cuándo cerraron el grupo: WhatsApp lo manda como un mensaje sin texto
+const TIPO_AVISO = proto.WebMessageInfo.StubType;
+const QUE_PASO = new Map([
+  [TIPO_AVISO.GROUP_PARTICIPANT_ADD, 'entrada'],
+  [TIPO_AVISO.GROUP_PARTICIPANT_INVITE, 'entrada'],
+  [TIPO_AVISO.GROUP_PARTICIPANT_ADD_REQUEST_JOIN, 'entrada'],
+  [TIPO_AVISO.GROUP_PARTICIPANT_LEAVE, 'salida'],
+  [TIPO_AVISO.GROUP_PARTICIPANT_REMOVE, 'expulsion'],
+]);
+function anotarMovimiento(msg) {
+  if (!awards) return;
+  const ts = aNumero(msg.messageTimestamp) || ahoraSeg();
+  const por = normalizeJid(msg.participant || msg.key?.participant) || null;
+  const datos = msg.messageStubParameters || [];
+  const que = QUE_PASO.get(msg.messageStubType);
+  if (que) for (const quien of datos.filter((d) => String(d).includes('@'))) awards.movimiento({ ts, que, quien: normalizeJid(quien), por });
+  else if (msg.messageStubType === TIPO_AVISO.GROUP_CHANGE_ANNOUNCE && ['on', 'true'].includes(datos[0])) awards.movimiento({ ts, que: 'cierre', por });
+}
+
+const MAXIMO_EXPORTADO = 60 * 1024 * 1024;
+function atenderExportado(msg, documento) {
+  const nombre = documento.fileName || '';
+  if (!/\.(?:txt|zip)$/i.test(nombre) && !/zip|text\/plain/.test(documento.mimetype || '')) return false;
+  awards.exportado(async () => {
+    if (aNumero(documento.fileLength) > MAXIMO_EXPORTADO) throw new Error('es muy grande; tiene que ser el exportado sin archivos');
+    return conTimeout(downloadMediaMessage(msg, 'buffer', {}, { logger: baileysLogger, reuploadRequest: sock.updateMediaMessage }), 120000, 'bajar el archivo');
+  });
+  return true;
 }
 
 // ---------- Procesamiento ----------
 
 function procesarEntrante(msg, type) {
   const remoteJid = msg.key?.remoteJid;
+  if (remoteJid && remoteJid === AWARDS_GRUPO && msg.messageStubType) anotarMovimiento(msg);
   if (!msg.message || !remoteJid) return;
   if (remoteJid === 'status@broadcast' || remoteJid.endsWith('@broadcast') || remoteJid.endsWith('@newsletter')) return;
   // Lo que mandó este bridge ya se guardó al enviarlo (llega como "append")
@@ -904,6 +971,14 @@ function procesarEntrante(msg, type) {
   }
 
   if (msg.key.fromMe) return; // lo escribieron desde el teléfono de CaDI: no se contesta
+
+  // Lo que el dueño dice por privado sobre los Awards ("mandá los awards", el chat exportado) lo
+  // resuelve el bridge, sin que lo interprete el modelo. Vale aunque llegue tarde: lo puede haber
+  // mandado con la compu apagada
+  if (awards && !isGroup && esDelDueño(ids) && ahoraSeg() - ts < 3 * 86400) {
+    if (contenido.documentMessage ? atenderExportado(msg, contenido.documentMessage) : awards.pedido(textoDe(contenido))) return;
+  }
+
   if (type !== 'notify') return; // atrasado: queda en la memoria, pero no se contesta
   if (ahoraSeg() - ts > MAX_ANTIGUEDAD_SEG) return; // viejo, llegó después de una reconexión
 
