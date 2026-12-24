@@ -1,92 +1,186 @@
 # CaDI 🤖
 
-Un bot/asistente de WhatsApp pensado para vivir dentro de un grupo de amigos:
-una IA rápida y un poco creída (inspirada en un principio en **GLaDOS**, de
-Portal) que se toma muy en serio su cargo de directora del "Proyecto CaDI":
-humor absurdo en la charla y respuestas directas cuando le preguntan en serio,
-con información útil real de fondo: búsqueda web, memoria del grupo, encuestas,
-eventos, ubicaciones e imágenes.
+CaDI es una integrante más de un grupo de WhatsApp de amigos, solo que es una
+IA: contesta cuando le hablan, se acuerda de lo que se dijo, arma encuestas y
+eventos, resume la charla del día y avisa qué hay para hacer en Tucumán. Tiene
+personalidad propia (rápida, un poco creída, nacida como homenaje a **GLaDOS**,
+de Portal), pero si le preguntan algo en serio, contesta en serio.
 
-Proyecto personal/académico de [Matías Amarilla](https://github.com/AdonisMathew),
+Es un proyecto personal y académico de [Matías Amarilla](https://github.com/AdonisMathew),
 estudiante de la Tecnicatura Universitaria en Programación (UTN FRT, Tucumán,
 Argentina), construido enteramente con herramientas de capa gratuita.
 
+**En pocas palabras:** Node.js + [n8n](https://n8n.io/) + modelos de lenguaje
+(Groq) + SQLite, con más de 120 pruebas automáticas y en uso en un grupo real.
+
+## Qué hace
+
+| Le escriben... | Y CaDI... |
+|---|---|
+| "CaDI resumen de las últimas 4 horas" | lee toda esa charla y cuenta lo general, los temas y lo que quedó abierto |
+| "CaDI, ¿qué hay para hacer el sábado?" | busca en las agendas de Tucumán y contesta con el enlace de cada plan |
+| "CaDI, ¿quién dijo que llevaba el carbón?" | lo busca en el historial del grupo |
+| "CaDI, creá un evento para el asado del sábado a las 21" | crea el evento de WhatsApp, con confirmación de asistencia |
+| "CaDI, ¿cómo está el dólar?" | busca en internet antes de contestar |
+| nada, pero es viernes | manda planes para el finde por su cuenta |
+
+La lista completa está en [Funcionalidades](#funcionalidades).
+
+## Cómo funciona
+
+```mermaid
+flowchart LR
+    WA["Grupo de WhatsApp"] <--> B["Bridge<br/>Node.js + Baileys + Express"]
+    B <--> M[("Memoria<br/>SQLite, en la compu")]
+    B -- "mensaje + contexto" --> N["n8n<br/>agentes y workflows"]
+    N <--> G["Groq<br/>gpt-oss y Qwen"]
+    N <--> T["Tavily<br/>búsqueda web"]
+    N -- "respuestas y acciones" --> B
+    B --> S["Agendas de Tucumán,<br/>mapas e imágenes"]
+```
+
+El **bridge** toca WhatsApp, guarda la memoria y decide quién tiene permiso.
+**n8n** orquesta los modelos y sus herramientas. El modelo redacta y elige qué
+herramienta usar, pero nunca decide los permisos ni a quién sacar del grupo.
+
+## Lo más interesante por dentro
+
+- **Los permisos no los decide el modelo.** El bridge marca quién es admin y n8n
+  manda a cada uno a un agente distinto. El agente común no tiene conectadas las
+  herramientas de administración: aunque alguien lo engañe, no hay con qué
+  ejecutar la acción.
+- **Los planes que manda sola se comprueban.** El modelo elige y acorta, y el
+  bridge busca en la nota original el párrafo que respalda el día, la hora, el
+  nombre y el lugar de cada plan. Lo que no coincide se descarta.
+- **Vive dentro de los límites gratis.** Los pedidos seguidos esperan su turno
+  para no pasarse de los tokens por minuto, hay un modelo de respaldo y los
+  resúmenes van por otro modelo, con cupo propio.
+- **Memoria local.** Los mensajes se guardan en SQLite con búsqueda de texto
+  completo, separados por chat: desde un privado no se puede leer el grupo. La
+  base nunca se sube a GitHub; a Groq viaja solo lo necesario para cada respuesta.
+- **Se levanta sola.** Reconexión con espera creciente, PM2, arranque automático
+  en Windows y un mail si se cae.
+
+El detalle de cada problema, con su causa y su solución, está en
+[`docs/LEARNINGS.md`](./docs/LEARNINGS.md).
+
 ## La historia corta
 
-Este repo documenta **dos intentos de arquitectura**, no uno solo — y el
-motivo por el que existe el segundo es en sí mismo la parte más interesante
-del proyecto.
+Este repo documenta **dos intentos de arquitectura**, no uno solo, y el motivo
+por el que existe el segundo es en sí mismo la parte más interesante del
+proyecto.
 
 La primera versión se construyó sobre la **WhatsApp Business Cloud API**
-oficial de Meta, orquestada con n8n. Funciona perfecto: responde, distingue
-administradores de no-administradores, busca información actualizada en la
+oficial de Meta, orquestada con n8n. Funcionaba perfecto: respondía, distinguía
+administradores de no-administradores, buscaba información actualizada en la
 web. El problema apareció recién al final: **la Cloud API no permite que un
-bot sea agregado como participante de un grupo de WhatsApp ya existente** —
-una limitación de diseño de la plataforma, no un bug ni algo que se rompió.
+bot sea agregado como participante de un grupo de WhatsApp ya existente**.
+Es una limitación de diseño de la plataforma, no un bug ni algo que se rompió.
 Ni siquiera la Groups API que Meta lanzó en 2026 lo resuelve, porque exige
 una cuenta de negocio verificada y solo sirve para grupos creados desde cero
 vía API, no para meterse en uno que ya existe.
 
 Como el objetivo del proyecto siempre fue que CaDI viva *adentro* del grupo
-real, no al lado — la segunda versión reconstruye la capa de mensajería con
+real, no al lado, la segunda versión reconstruye la capa de mensajería con
 **Baileys**, una librería que implementa el protocolo de WhatsApp Web de
-forma no oficial, permitiendo que el bot sea un participante real del grupo
-con todos los permisos que eso implica (más info y advertencias sobre esto
-en [`baileys-track/README.md`](./baileys-track/README.md)).
+forma no oficial. Así el bot es un participante real del grupo, con todos los
+permisos que eso implica (más info y advertencias sobre esto en
+[`baileys-track/README.md`](./baileys-track/README.md)).
+
+| Track | Estado |
+|---|---|
+| Baileys | ✅ En uso dentro del grupo real. Corre en mi notebook, así que está en línea mientras la compu está prendida |
+| Cloud API | ⏸️ En pausa. Funcionaba 1 a 1; para volver a usarlo hay que cambiar el modelo, que Groq dio de baja |
+
+## Funcionalidades
+
+Todo esto es del track Baileys, el que está en uso.
+
+**Conversación**
+- En el grupo responde solo cuando la etiquetan, le responden un mensaje o la
+  llaman por el nombre ("CaDI resumen"; "Sale cadi" no cuenta)
+- Búsqueda web en tiempo real, solo cuando la pregunta lo necesita
+- Sabe que está en Tucumán: fecha y hora local, búsquedas y lugares con
+  prioridad en la provincia
+- Contesta qué hay para hacer, quién toca y qué se estrena, con lo publicado en
+  las agendas y los cines de Tucumán
+
+**Memoria**
+- Conversación reciente, notas y búsqueda en el historial; se puede importar el
+  chat exportado
+- Resúmenes de la charla por período ("de hoy", "de anoche", "los últimos 400
+  mensajes"), escritos por un workflow propio con Qwen
+- Resumen diario automático, que se pone al día solo si la compu estuvo apagada
+- Lee la descripción del grupo (cumpleaños, alias, direcciones) cuando le
+  preguntan por algo de eso
+
+**Habla sin que la llamen** (como mucho una vez por día, y nunca de noche)
+- Saluda los cumpleaños
+- Manda planes para el finde y los estrenos de cine
+- De lunes a jueves, avisa si ese día hay algo en los lugares a los que va el
+  grupo
+
+**Herramientas**
+- Para cualquier integrante: encuestas, eventos, ubicaciones, imágenes con IA y
+  @todos
+- Solo para admins: sacar participantes, cambiar quién puede escribir y borrar
+  notas
+
+**Seguridad y estabilidad**
+- Por privado solo le hablan los admins; al resto, una negativa fija y un aviso
+  al dueño
+- Reconexión automática, reintentos y turnos para los pedidos seguidos
+- Arranca sola al iniciar sesión en Windows y avisa por mail si se cae
+
+## Stack técnico
+
+- **Bridge**: Node.js 22, [Baileys](https://baileys.wiki/), Express y SQLite
+  (`node:sqlite`)
+- **Orquestación**: [n8n](https://n8n.io/) (self-hosted), con cuatro workflows
+- **Modelos de lenguaje** (vía Groq API):
+  - Respuestas: `openai/gpt-oss-120b`, con `openai/gpt-oss-20b` de respaldo
+  - Resúmenes de la charla: `qwen/qwen3.8-27b`
+  - Resumen diario: `openai/gpt-oss-20b`
+- **Servicios**: Tavily (búsqueda web), Cloudflare Workers AI con FLUX.1 schnell
+  (imágenes) y OpenStreetMap / Nominatim (mapas)
+- **Operación**: PM2, Programador de tareas de Windows y Healthchecks.io
+- **Pruebas**: el test runner de Node (`node --test`)
+- **Track 1**: WhatsApp Business Cloud API (Meta), n8n y ngrok, con LLaMA 3.3 70B,
+  que Groq dio de baja el 16/08/2026 (su reemplazo es `openai/gpt-oss-120b`)
 
 ## Estructura del repo
 
 ```
 CaDI/
-├── cloud-api-track/     → Versión 1: WhatsApp Business Cloud API + n8n (operativa, 1 a 1)
-├── baileys-track/       → Versión 2: Baileys + n8n (operativa, dentro del grupo)
+├── baileys-track/          → Versión 2: Baileys + n8n (en uso, dentro del grupo)
+│   ├── index.js            → El bridge: WhatsApp, endpoints y reenvío a n8n
+│   ├── *.js                → Un módulo por tema: memoria, resúmenes, agenda, permisos...
+│   ├── workflow*.json      → Los cuatro workflows de n8n, sin claves
+│   └── test/               → Pruebas automáticas
+├── cloud-api-track/        → Versión 1: WhatsApp Business Cloud API + n8n (en pausa)
 └── docs/
-    └── LEARNINGS.md      → Problemas encontrados y cómo se resolvieron, de ambos tracks
+    ├── LEARNINGS.md        → Problemas encontrados y cómo se resolvieron, de ambos tracks
+    └── pruebas-grupo.md    → Pruebas a mano para el grupo de prueba
 ```
 
-## Stack técnico
+## Para probarlo
 
-- **Orquestación**: [n8n](https://n8n.io/) (self-hosted)
-- **Modelo de lenguaje** (vía Groq API):
-  - Track 1 (Cloud API): LLaMA 3.3 70B Versatile, que Groq dio de baja el 16/08/2026
-    (su reemplazo es `openai/gpt-oss-120b`)
-  - Track 2 (Baileys): `openai/gpt-oss-120b`, con `openai/gpt-oss-20b` de respaldo
-- **Búsqueda web en tiempo real**: Tavily API
-- **Track 1**: WhatsApp Business Cloud API (Meta) + ngrok
-- **Track 2**: [Baileys](https://baileys.wiki/) + Express, con memoria en SQLite (`node:sqlite`),
-  imágenes con Cloudflare Workers AI (FLUX.1 schnell), mapas de OpenStreetMap (Nominatim),
-  PM2 para que siga corriendo y Healthchecks.io para avisar por mail si se cae
+Las pruebas corren sin WhatsApp, sin claves y sin instalar nada más que Node
+22.13 o más nuevo:
 
-## Estado actual
+```bash
+git clone https://github.com/AdonisMathew/CaDI-BOT.git
+cd CaDI-BOT/baileys-track
+npm test
+```
 
-| Track | Estado |
-|---|---|
-| Cloud API | ⏸️ En pausa — funcionaba 1 a 1, distinguía admin/no-admin y buscaba en la web; para volver a usarlo hay que cambiar el modelo, que Groq dio de baja |
-| Baileys | ✅ En uso dentro del grupo real — con memoria, herramientas de WhatsApp, privado solo para admins y aviso por mail si se cae |
-
-### Funcionalidades
-
-**Implementadas**
-- Recepción y procesamiento de mensajes de WhatsApp
-- Respuestas generadas por IA con la personalidad de CaDI (nació inspirada en GLaDOS; hoy tiene identidad propia: el "Proyecto CaDI")
-- System prompt configurable
-- Búsqueda web en tiempo real (Tavily), solo cuando la pregunta lo necesita (track Baileys)
-- Filtro de eventos de status
-- Webhook verificado y activo con Meta Cloud API
-- Filtro de permisos admin vs. usuario regular (en el track Baileys, por número o por LID)
-- Por privado solo le hablan los admins: al resto, una negativa fija y un aviso al dueño (track Baileys)
-- Aviso por mail si CaDI se cae: compu apagada, sin internet, WhatsApp o n8n caídos (track Baileys)
-- En grupos, CaDI responde solo cuando la etiquetan, le responden un mensaje o la llaman por el nombre ("CaDI resumen"; "Sale cadi" no cuenta) (track Baileys)
-- Acciones de administrador sobre el grupo, solo para admins: sacar participantes, cambiar quién escribe, borrar notas (track Baileys)
-- Memoria del grupo: conversación reciente, resúmenes diarios, notas y búsqueda en el historial; importación del chat exportado (track Baileys)
-- Herramientas para cualquier integrante: encuestas, eventos de WhatsApp, ubicaciones, imágenes con IA y @todos (track Baileys)
-- Lee la descripción del grupo (cumpleaños, alias, direcciones) cuando le preguntan por algo de eso (track Baileys)
-- Intervenciones: saluda los cumpleaños y manda planes reales para el finde sin que la llamen, como mucho una por día (track Baileys)
-- Sabe que está en Tucumán: fecha y hora local, búsquedas y lugares con prioridad en Tucumán (track Baileys)
+Para levantar el bot entero hacen falta un número de WhatsApp descartable, n8n
+y claves gratis de Groq y Tavily. El paso a paso está en
+[`baileys-track/README.md`](./baileys-track/README.md).
 
 ## Nota honesta sobre el track de Baileys
 
-Baileys usa un protocolo no oficial — no es la vía que WhatsApp/Meta
+Baileys usa un protocolo no oficial: no es la vía que WhatsApp/Meta
 sanciona para este tipo de uso, y el número que se use corre riesgo real de
 ser suspendido. Se documenta acá de forma transparente, como parte del
 proceso de evaluar trade-offs de ingeniería (cumplimiento vs. funcionalidad),
