@@ -5,7 +5,7 @@
 // Hace falta n8n con el workflow "CaDI - Resúmenes" activo. No toca la memoria de CaDI, no manda
 // nada por WhatsApp y no usa la charla del grupo: sirve para ver cómo escribe el modelo antes de
 // usarlo en serio. Tarda unos 10 minutos y gasta cerca de un cuarto del cupo diario de los resúmenes.
-// Con --prompts muestra también lo que se le pide.
+// Lo que se le pidió y lo que contestó, paso por paso, queda en data/prueba-awards.txt.
 
 import 'dotenv/config';
 import fs from 'node:fs';
@@ -34,6 +34,10 @@ charlaInventada({ porDia: 3 }).forEach((f, i) => memoria.guardarMensaje({ waId: 
 let ahora = localASeg(2027, 1, 1, 11);
 fs.mkdirSync(path.join(carpeta, 'awards'));
 fs.writeFileSync(path.join(carpeta, 'awards', 'estado.json'), JSON.stringify({ registroDesde: localASeg(2026, 12, 1) }));
+const registro = 'data/prueba-awards.txt';
+fs.mkdirSync('data', { recursive: true });
+fs.writeFileSync(registro, `Prueba de los Awards, ${new Date().toISOString()}\n`);
+const anotar = (texto) => fs.appendFileSync(registro, `${texto}\n`);
 let pedidos = 0;
 let listo = false;
 const awards = crearAwards({
@@ -43,14 +47,20 @@ const awards = crearAwards({
   carpeta: path.join(carpeta, 'awards'),
   ahora: () => ahora,
   tope: { pedidos: 500, tokens: Infinity },
+  minimo: 1, // la charla inventada es corta a propósito
   pedirAlModelo: async (prompt, ajustes) => {
-    const r = await pedir(prompt, ajustes);
-    if (process.argv.includes('--prompts')) console.log(`\n>>>>> PEDIDO\n${prompt}\n<<<<< RESPUESTA\n${r}\n`);
-    else process.stdout.write(`\r${++pedidos} pedidos al modelo...`);
+    anotar(`\n>>>>> PEDIDO ${++pedidos}\n${prompt}`);
+    const r = await pedir(prompt, ajustes).catch((err) => {
+      anotar(`<<<<< FALLÓ: ${err.message}`);
+      throw err;
+    });
+    anotar(`<<<<< RESPUESTA\n${r}`);
+    process.stdout.write(`\r${pedidos} de unos 25 pedidos al modelo...`);
     return r;
   },
   alDueño: async (texto) => {
     listo = true;
+    anotar(`\n===== LO QUE LE LLEGARÍA AL DUEÑO\n${texto}`);
     console.log(`\n\n${texto}`);
   },
   alGrupo: async () => {},
@@ -60,7 +70,9 @@ try {
     await awards.revisar();
     ahora += 120;
   }
-  if (!listo) console.log('\nNo llegó a armar el borrador: mirá los avisos de arriba.');
+  if (!listo) console.log('\nNo llegó a armar el borrador.');
+  console.log(`\nTodos los pasos quedaron en ${path.resolve(registro)}`);
+  if (!listo) process.exitCode = 1;
 } finally {
   memoria.cerrar();
   fs.rmSync(carpeta, { recursive: true, force: true });

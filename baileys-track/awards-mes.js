@@ -38,6 +38,7 @@ export function crearAwards(op) {
   const ocupado = op.ocupado ?? (() => false);
   const ahora = op.ahora ?? ahoraSeg;
   const tope = { pedidos: 30, tokens: 90000, ...op.tope };
+  const minimo = op.minimo ?? 200; // con menos mensajes que esto no hay mes que premiar
   fs.mkdirSync(carpeta, { recursive: true });
 
   // ---------- Lo guardado ----------
@@ -277,7 +278,7 @@ export function crearAwards(op) {
     if (dia > (e.pedido ? 20 : 10) || hora < 10 || hora >= 22 || e.publicado || (e.borrador && !e.borrador.prueba) || (e.fallas || 0) >= 3) return false;
     const m = mesDe(clave);
     if (m.hasta <= estado.registroDesde) return false; // se activó después: ese mes no es suyo
-    if (memoria.mensajesEntre(grupo, m.desde, m.hasta).length < 200) return false;
+    if (memoria.mensajesEntre(grupo, m.desde, m.hasta).length < minimo) return false;
     if (ediciones().some((x) => x.mes === clave)) {
       e.publicado = ahora(); // ya los mandó él
       guardarMes(clave);
