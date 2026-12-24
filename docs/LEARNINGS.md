@@ -543,3 +543,16 @@ Si algo no entra, hay que partirlo o decirle al modelo que falta, nunca que est�
 Un ensayo escribió 903 mensajes inventados en la base real: `abrirMemoria` espera un
 objeto, le pasé la ruta como texto y usó la ruta por defecto. Se borraron enseguida. En los
 tests va siempre `abrirMemoria({ archivo })`.
+
+**Borrar copias viejas sin perder lo que guardaban**
+Problema: toda la memoria está en un archivo de una sola compu. "Quedarse con las últimas 8
+copias" parece alcanzar, pero si la base se vacía un día, a las 8 semanas las 8 copias están
+vacías y la última buena ya se borró.
+Solución (`respaldo.js`, con pruebas): una copia vieja se borra solo si cada fila suya está en una
+más nueva y sana. Para que un mensaje borrado a propósito no parezca una pérdida, la base anota
+qué se borró (sin el texto).
+Copiar `cadi.db` a mano con el bridge andando tampoco sirve: en modo WAL, lo último puede estar
+todavía en `cadi.db-wal`. `VACUUM INTO` saca la copia completa sin frenar nada: con 200.000
+mensajes inventados tardó menos de un segundo.
+Las filas no se comparan por `id`: SQLite puede volver a dar el de una fila borrada, y una nota
+nueva habría pasado por la vieja.

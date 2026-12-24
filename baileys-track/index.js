@@ -13,8 +13,8 @@
 //   6. Servidor HTTP: lo que n8n llama para actuar (se crea UNA sola vez)
 //   7. Vigilancia y arranque
 //
-// Módulos aparte: memoria.js (base SQLite), servicios.js (imágenes y mapas) y
-// privado.js (quién puede hablarle por privado y las dos caras, número y LID, de cada persona).
+// Módulos aparte: memoria.js (base SQLite), respaldo.js (su copia de seguridad), servicios.js
+// (imágenes y mapas) y privado.js (quién puede hablarle por privado y las dos caras, número y LID, de cada persona).
 
 import 'dotenv/config';
 import { randomBytes } from 'node:crypto';
@@ -56,6 +56,7 @@ import { aFormatoWhatsApp, sinDatosInternos } from './formato.js';
 import { detectarPedidoDeResumen } from './periodo.js';
 import { AJUSTES, charlaCompacta, enPartes, LIMITE_POR_MINUTO, MAXIMO_CHARLA, mensajeResumen, promptParte, promptResumen, rematesDe, separarPedido, tokensDe } from './resumen.js';
 import { crearTurnos } from './turnos.js';
+import { ajustesDeRespaldo, programarRespaldo } from './respaldo.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
 import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
 import { buscarCine, buscarEstrenos, buscarNotas, PARA_HOY, PARA_PREGUNTAS } from './fuentes.js';
@@ -1706,6 +1707,7 @@ app.get('/health', (req, res) => {
     privado: PRIVADO_SOLO_ADMINS ? 'solo admins' : 'todos',
     paresLidNumero: identidades.pares,
     memoria: estadoMemoria,
+    respaldo: respaldo.estado(),
     imagenes: imagenesNoConfiguradas() || 'ok',
   });
 });
@@ -1803,6 +1805,24 @@ function purgarMemoria() {
 }
 purgarMemoria();
 setInterval(purgarMemoria, 24 * 3600 * 1000).unref();
+
+// Copia de seguridad semanal de la memoria (ver respaldo.js). Vacío RESPALDO_CARPETA = apagada.
+// Si algo sale mal, le avisa al dueño por privado; que salió bien queda solo en el log y en /health.
+async function avisarDelRespaldo(texto) {
+  if (!AVISOS_JID) return true; // no hay a quién: ya quedó en el log
+  if (!(await esperarConexion())) return false;
+  try {
+    const result = await conTimeout(sock.sendMessage(AVISOS_JID, { text: texto }), 30000, 'sendMessage (aviso del respaldo)');
+    recordarEnviado(result);
+    guardarDeCaDI(AVISOS_JID, result, texto);
+    return true;
+  } catch (err) {
+    logger.warn({ motivo: err.message }, 'No se pudo mandar el aviso de la copia de seguridad');
+    return false;
+  }
+}
+const { carpeta: RESPALDO_CARPETA, dias: RESPALDO_DIAS } = ajustesDeRespaldo();
+const respaldo = programarRespaldo({ carpeta: memoria.activa ? RESPALDO_CARPETA : '', dias: RESPALDO_DIAS, logger, avisar: avisarDelRespaldo });
 
 // Errores que nadie atrapó: se registran en vez de matar el proceso en silencio
 process.on('unhandledRejection', (err) => logger.error({ err }, 'Promesa rechazada sin manejar'));

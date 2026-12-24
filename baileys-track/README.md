@@ -351,7 +351,81 @@ Nunca se sube a GitHub (`data/` está en el `.gitignore`).
   Para que la memoria se limpie sola, `MEMORIA_DIAS` (por ejemplo, 180).
 
 Conviene avisarle al grupo: lo que CaDI recuerda viaja a Groq (Estados
-Unidos) cuando arma una respuesta.
+Unidos) cuando arma una respuesta, y la copia de seguridad (si la activás)
+queda en tu Drive.
+
+### Copia de seguridad semanal
+
+Toda la memoria está en un solo archivo de esta compu. Con la copia activada,
+el bridge guarda una vez por semana una **copia entera** en una carpeta que
+Google Drive para escritorio sube solo. CaDI sigue andando mientras tanto, y si
+la compu estuvo apagada el día que tocaba, la hace a los 2 minutos de arrancar.
+
+**Activarla (una sola vez):**
+
+1. Instalá [Google Drive para escritorio](https://support.google.com/drive/answer/10838124?hl=es-419)
+   y entrá con tu cuenta. Es el que sube los archivos: CaDI solo los deja en
+   una carpeta, así no hay que darle una clave de tu Drive.
+2. Creá la carpeta `Copias de CaDI` en Documentos y, en las preferencias de
+   Drive para escritorio, agregala para que se sincronice con Google Drive. No la
+   compartas con nadie: ahí van los mensajes del grupo.
+3. En el `.env`, poné la ruta de esa carpeta, sin comillas:
+
+   ```
+   RESPALDO_CARPETA=C:\Users\TuUsuario\Documents\Copias de CaDI
+   ```
+
+4. Reiniciá el bridge (`pm2 restart cadi-bridge`) y hacé la primera a mano, para
+   no esperar y ver que todo anda:
+
+   ```bash
+   node respaldar.js
+   ```
+
+5. Entrá a [drive.google.com](https://drive.google.com), a **Computadoras**, y
+   fijate que la copia esté ahí. Eso CaDI no lo puede comprobar: sabe que dejó
+   el archivo en la carpeta, no que Drive lo haya subido.
+
+**Qué pasa con las copias viejas.** Quedan las últimas 8 (`RESPALDO_COPIAS`).
+Una más vieja se borra solo después de comprobar que **todo** lo que tiene está
+en una más nueva: cada mensaje, nota, resumen y nombre. Si un día la base se
+daña o se vacía, las copias siguientes no tienen lo de antes, así que la última
+buena no se borra nunca, por más semanas que pasen. Lo que alguien borró a
+propósito (un mensaje "para todos", una nota, o lo que limpia `MEMORIA_DIAS`)
+no cuenta como perdido y desaparece de las copias con el tiempo.
+
+- Lo que se borra de la carpeta también se borra de Drive, y queda 30 días en su
+  papelera.
+- Si la copia falla 3 veces seguidas, o si a la nueva le falta algo que la
+  anterior tenía, CaDI te avisa por privado (`AVISOS_JID`). Cuándo fue la última
+  se ve en <http://localhost:3001/health>, en `respaldo`.
+
+### Volver a una copia
+
+Sirve si se dañó la memoria o si mudás a CaDI a otra compu (en ese caso, primero
+los pasos 1 y 2, y copiá el `.env`).
+
+1. Apagá el bridge, para que no escriba mientras tanto: `pm2 stop cadi-bridge`.
+2. Mirá qué copias hay. Si una vieja tiene algo que la más nueva no, lo dice:
+
+   ```bash
+   node restaurar-copia.js
+   ```
+
+3. Volvé a la que elijas, por su número (o con la ruta de un archivo bajado de
+   Drive, entre comillas):
+
+   ```bash
+   node restaurar-copia.js 1
+   ```
+
+   Si la memoria actual tiene algo que esa copia no (por ejemplo, los mensajes
+   de esta semana), no toca nada y te pregunta: con `--sumar` quedan las dos
+   cosas juntas; con `--reemplazar`, la copia tal cual.
+4. Prendé a CaDI: `pm2 start cadi-bridge`.
+
+La memoria que había no se borra: queda en `data/antes-de-restaurar-<fecha>/`.
+Cuando veas que todo anda, podés borrar esa carpeta.
 
 ### Cargar el historial de antes de que CaDI entrara
 
@@ -588,7 +662,7 @@ npm test
 Corren con el test runner de Node, sin WhatsApp, sin n8n, sin claves y sin
 `npm install`. Cubren la lógica que está en módulos aparte: cuándo le hablan a
 CaDI, permisos del privado, períodos y resúmenes, agenda e intervenciones,
-turnos, formato y arranque. Lo que depende de WhatsApp de verdad se prueba a
+turnos, formato, copia de seguridad y arranque. Lo que depende de WhatsApp de verdad se prueba a
 mano en un grupo de prueba, con la lista de
 [`docs/pruebas-grupo.md`](../docs/pruebas-grupo.md).
 
