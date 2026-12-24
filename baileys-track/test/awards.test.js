@@ -118,6 +118,33 @@ test('pide otra versión si cuenta dos veces lo mismo o habla de otro, y se qued
   assert.match(c.prompts[1], /el premio es de Beto/);
 });
 
+// Lo que salió mal en la segunda corrida con el modelo de verdad
+test('no cambia el nombre de quien no está hablando', () => {
+  const plan = { clase: 'persona', personas: ['Beto'] };
+  const mat = material([momento(['Dani', 'Beto'], 'A Dani se le murió la moto.', [['Beto', 'le guardamos un minuto de silencio']])]);
+  const texto = (t) => armarPremio(`TITULO: ⏱️ Premio\nTEXTO: ${t}\nCIERRE: NO`, plan, mat, { nombres: ['Beto', 'Dani'] }).texto;
+  assert.equal(texto('Prometió llegar. Murió la moto de Dani: [C1].'), 'Prometió llegar. Murió la moto de Dani: _"le guardamos un minuto de silencio"_.');
+  assert.equal(texto('Murió la moto. Dani: [C1].'), 'Murió la moto. Beto: _"le guardamos un minuto de silencio"_.');
+  assert.equal(texto('Dani lloraba, pero Beto cumplió: [C1].'), 'Dani lloraba, pero Beto cumplió: _"le guardamos un minuto de silencio"_.');
+});
+
+test('dos premios no salen con el mismo nombre', async () => {
+  const plan = { clase: 'persona', personas: ['Ana'], momentos: [momento(['Ana'], 'Ana hizo algo.', [['Ana', 'fui yo y no me arrepiento']])] };
+  const prompts = [];
+  const pedir = async (p) => { prompts.push(p); return `TITULO: 🍰 Premio Torta ${prompts.length === 1 ? 'Inversa' : 'Fugada'}\nTEXTO: Confesó sin que le preguntaran: [C1].\nCIERRE: NO`; };
+  const p = await escribirPremio(plan, { mes: { nombre: 'diciembre' }, cuentas: { personas: new Map() }, usadas: new Set(), ejemplos: [], titulos: ['Premio Torta Inversa'], nombres: ['Ana'], pedir });
+  assert.equal(p.titulo, 'Premio Torta Fugada');
+  assert.match(prompts[1], /ya se usó/);
+});
+
+test('una juntada es el evento del mes aunque el modelo la anote como otra cosa', () => {
+  const asado = momento(['Eli', 'Fede'], 'Eli organizó un asado y Fede llevó una sola cubetera.', [['Fede', 'nadie dijo cuánto']], { tipo: 'pelea' });
+  const fuego = momento(['Caro'], 'Se prendió fuego el repasador durante la juntada.', [['Caro', 'todo controlado']]);
+  const torta = momento(['Caro'], 'Caro hizo una torta para el cumpleaños de Eli.', [['Caro', 'QUIEN FUE']], { dia: '2026-12-13', puntos: 5 });
+  const plan = repartir({ momentos: [torta, asado, fuego], cuentas: { personas: new Map([['Caro', { mensajes: 60, datos: [] }]]) }, ediciones: [] });
+  assert.deepEqual(plan.find((p) => p.clase === 'evento').momentos.map((m) => m.que), [asado.que, fuego.que]);
+});
+
 test('los ejemplos van con la forma en que tiene que contestar', async () => {
   const [ejemplo] = ejemplosDe(EDICIONES.map(leerEdicion));
   const p = promptPremio({ clase: 'persona', personas: ['Ana'] }, { texto: '' }, { mes: { nombre: 'diciembre' }, ejemplos: [ejemplo] });

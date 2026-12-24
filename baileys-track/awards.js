@@ -451,6 +451,10 @@ const valor = (m) => m.puntos + (m.citas.length ? 0.5 : 0);
 const porValor = (a, b) => valor(b) - valor(a);
 // Para el premio de alguien vale más lo que hizo o dijo que donde solo aparece
 const peso = (m, nombre) => valor(m) + (m.gente[0] === nombre ? 2 : 0) + (m.citas.some((c) => c.nombre === nombre) ? 1 : 0);
+// El modelo anota un asado como "pelea" si hubo una discusión: se mira también lo que contó
+const JUNTADA = '(?:asado|juntada|fiesta|cumple\\w*|viaje|previa|cena|casamiento|recital|campamento|camping)';
+const SE_JUNTARON = new RegExp(`\\b(?:organiz\\w+|hubo|hizo|hicieron|armo|armaron|festej\\w+|fueron a|salieron de)\\s+(?:(?:un|una|el|la|al|su|de)\\s+)*${JUNTADA}\\b`);
+const EN_LA_JUNTADA = new RegExp(`\\b(?:en|durante|del?)\\s+(?:(?:un|una|el|la|su)\\s+)?${JUNTADA}\\b`);
 const SE_ROMPIO = /\b(?:se (?:le |les |me |te )?(?:rompi|quem|perdi|pinch|cay|hundi|incendi|prendi\w* fuego)|por muert[oa]|dejo de (?:andar|funcionar))/;
 
 /**
@@ -459,11 +463,12 @@ const SE_ROMPIO = /\b(?:se (?:le |les |me |te )?(?:rompi|quem|perdi|pinch|cay|hu
  */
 export function repartir({ momentos, cuentas, ediciones, filas = [], maximo = 9 }) {
   const sirven = momentos.filter((m) => !m.sensible);
-  const eventos = sirven.filter((m) => m.tipo === 'evento').sort(porValor);
+  const esEvento = (m) => m.tipo === 'evento' || SE_JUNTARON.test(normalizar(m.que));
+  const eventos = sirven.filter(esEvento).sort(porValor);
   const plan = [];
   // El evento: el mejor momento y lo que se dijo de él ese día y el siguiente
   const evento = eventos[0];
-  const delEvento = evento ? sirven.filter((m) => m.tipo === 'evento' && Math.abs(Date.parse(m.dia) - Date.parse(evento.dia)) <= 86400000).sort(porValor).slice(0, 5) : [];
+  const delEvento = evento ? sirven.filter((m) => (esEvento(m) && Math.abs(Date.parse(m.dia) - Date.parse(evento.dia)) <= 86400000) || (m.dia === evento.dia && EN_LA_JUNTADA.test(normalizar(m.que)))).sort(porValor).slice(0, 5) : [];
   const usados = new Set(delEvento);
 
   // El cruce es de dos, aunque un tercero haya opinado: los dos primeros, si hay una cita de cada uno
@@ -660,7 +665,8 @@ export function armarPremio(respuesta, premio, mat, { nombres = [], ejemplos = [
     if (usadas.includes(c)) { final += antes.replace(/[\s:,(]+$/, ''); continue; }
     usadas.push(c);
     // "Ana: [C2]" cuando lo dijo Beto: se corrige con quien lo dijo de verdad
-    const dice = /([\p{L}\p{N}]+)(:\s*)$/u.exec(antes);
+    // Solo si el nombre abre la oración: en "murió la moto de Dani: [C8]" Dani no está hablando
+    const dice = /(?<=^\s*|[.!?…\]_]\s+)([\p{L}\p{N}]+)(:\s*)$/u.exec(antes);
     const otro = dice && nombres.find((n) => palabras(n)[0] === normalizar(dice[1]) && !mismoNombre(n, c.nombre));
     if (otro) antes = antes.slice(0, dice.index) + c.nombre + dice[2];
     // "…con las zapatillas puestas _"cita"_" -> con dos puntos, salvo que la frase siga ("dijo que")
@@ -671,7 +677,7 @@ export function armarPremio(respuesta, premio, mat, { nombres = [], ejemplos = [
     const oracion = palabras((final.slice(0, -enCita(c).length).split(/[.!?…]\s/).at(-1) || '').replace(/_".*?"_/g, ' '));
     const suya = premio.personas.length === 1 && mismoNombre(premio.personas[0], c.nombre);
     // En su propio premio se sobreentiende, salvo que la oración arranque hablando de otro
-    const deOtro = nombres.some((n) => palabras(n)[0] === oracion[0] && !mismoNombre(n, c.nombre));
+    const deOtro = !oracion.includes(palabras(c.nombre)[0]) && nombres.some((n) => palabras(n)[0] === oracion[0] && !mismoNombre(n, c.nombre));
     if (suya ? deOtro : !oracion.includes(palabras(c.nombre)[0])) final += ` (${c.nombre})`;
   }
   final = (final + resto).replace(/\(\s*\)/g, '').replace(/:\s*(?=[.,;]|$)/g, '').replace(/\s+([.,;:])/g, '$1').replace(/([.!?…])"_\./g, '$1"_').replace(/\s+/g, ' ').trim();
@@ -736,7 +742,7 @@ export const promptMarco = ({ frases, momentos, palabras: lista }, { mes }) => `
 
 APERTURA: el número de la frase que mejor cuenta cómo fue el mes, como F3
 FINAL: el número de otra que sirva de despedida, la más tierna o la más épica
-NUMEROS: 2 o 3 cosas sueltas y graciosas que pasaron, para una lista de estadísticas. Cada una es "1" y de 1 a 3 palabras, con el momento del que sale: 1 bici chocada (M2) · 1 torta perdida (M5)
+NUMEROS: 2 o 3 cosas sueltas y graciosas que pasaron, para una lista de estadísticas. Cada una es "1" y de 1 a 3 palabras que estén en ese momento, con su número: 1 (cosa) (M1) · 1 (cosa) (M4)
 ${lista.length ? 'PALABRA: la que más representa el mes, de la lista PALABRAS, y nada más\n' : ''}
 Contestá solo con esos renglones.
 
@@ -905,6 +911,7 @@ export async function escribirPremio(plan, { mes, cuentas, usadas, ejemplos, tit
   let pasable = null;
   for (let intento = 0; intento < 3; intento++) {
     const p = armarPremio(await pedir(promptPremio(plan, mat, { mes, ejemplos, titulos, reintento: error }), plan.clase), plan, mat, { nombres, ejemplos });
+    if (!p.error && !plan.titulo && titulos.some((t) => mismoTitulo(t, p.titulo))) p.reparo = `el nombre "${p.titulo}" ya se usó, poné otro`;
     if (!p.error && !p.reparo) return listo(p);
     // Con un reparo se prueba una vez más; si no mejora, va el que había
     if (pasable) return listo(p.error ? pasable : p);
