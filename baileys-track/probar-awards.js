@@ -55,7 +55,7 @@ const awards = crearAwards({
       throw err;
     });
     anotar(`<<<<< RESPUESTA\n${r}`);
-    process.stdout.write(`\r${pedidos} de unos 25 pedidos al modelo...`);
+    process.stdout.write(`\r${pedidos} de unos 30 pedidos al modelo...`);
     return r;
   },
   alDueño: async (texto) => {
