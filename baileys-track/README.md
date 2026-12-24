@@ -382,7 +382,8 @@ Por eso lee cada día cuando termina (2 o 3 pedidos) y, si tiene que ponerse al 
 node probar-awards.js
 ```
 
-Usa un mes inventado, no manda nada y no toca la memoria. Tarda unos 10 minutos.
+Usa un mes inventado, no manda nada y no toca la memoria. Tarda unos 10 minutos, y deja en
+`data/prueba-awards.txt` cada pedido con lo que contestó el modelo.
 
 ## 6. Memoria
 
