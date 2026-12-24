@@ -176,7 +176,7 @@ try {
   motivoSinSqlite = `node:sqlite no está disponible en Node ${process.versions.node} (hace falta Node 22.13 o más nuevo)`;
 }
 
-const ESQUEMA = `
+export const ESQUEMA = `
 CREATE TABLE IF NOT EXISTS mensajes (
   id        INTEGER PRIMARY KEY,
   wa_id     TEXT,                       -- id del mensaje en WhatsApp (NULL en los importados)
@@ -238,6 +238,16 @@ CREATE TABLE IF NOT EXISTS nombres (
   jid    TEXT PRIMARY KEY,
   nombre TEXT NOT NULL,
   ts     INTEGER NOT NULL
+);
+
+-- Qué se borró a propósito (sin el texto). Así la copia de seguridad (respaldo.js) distingue un
+-- borrado pedido de una pérdida, y no tira una copia vieja que tiene algo que se perdió
+CREATE TABLE IF NOT EXISTS borrados (
+  tipo  TEXT    NOT NULL,               -- 'mensaje', 'nota' o 'purga' (MEMORIA_DIAS)
+  chat  TEXT    NOT NULL,               -- '' en la purga, que es de todos los chats
+  clave TEXT    NOT NULL,               -- wa_id del mensaje, o "ts-id" de la nota (el id solo se puede repetir)
+  ts    INTEGER NOT NULL,               -- cuándo se borró; en la purga, hasta qué fecha se limpió
+  PRIMARY KEY (tipo, chat, clave)
 );
 `;
 
@@ -325,7 +335,8 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
     resumenesMandados: db.prepare("SELECT texto FROM mensajes WHERE chat = ? AND es_bot = 1 AND texto LIKE '%*En general:*%' ORDER BY ts DESC LIMIT 4"),
     tsDeMensaje: db.prepare('SELECT ts FROM mensajes WHERE chat = ? AND wa_id = ?'),
     insertarNota: db.prepare('INSERT INTO notas (chat, texto, autor, ts) VALUES (?, ?, ?, ?)'),
-    borrarNota: db.prepare('DELETE FROM notas WHERE chat = ? AND id = ?'),
+    borrarNota: db.prepare('DELETE FROM notas WHERE chat = ? AND id = ? RETURNING id, ts'),
+    anotarBorrado: db.prepare('INSERT OR REPLACE INTO borrados (tipo, chat, clave, ts) VALUES (?, ?, ?, ?)'),
     notas: db.prepare('SELECT id, texto, autor, ts FROM notas WHERE chat = ? ORDER BY id'),
     contarNotas: db.prepare('SELECT COUNT(*) AS n FROM notas WHERE chat = ?'),
     resumenes: db.prepare(
@@ -424,7 +435,9 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
     /** Alguien lo borró "para todos": también se borra de la memoria */
     borrarMensaje(chat, waId) {
       if (!chat || !waId) return false;
-      return sql.borrar.run(chat, waId).changes > 0;
+      if (!sql.borrar.run(chat, waId).changes) return false;
+      sql.anotarBorrado.run('mensaje', chat, waId, ahoraSeg());
+      return true;
     },
 
     /**
@@ -558,7 +571,10 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
     },
 
     borrarNota(chat, id) {
-      return sql.borrarNota.run(chat, Number(id)).changes > 0;
+      const nota = sql.borrarNota.get(chat, Number(id));
+      if (!nota) return false;
+      sql.anotarBorrado.run('nota', chat, `${nota.ts}-${nota.id}`, ahoraSeg());
+      return true;
     },
 
     /** @returns {{id, texto, autor, ts}[]} */
@@ -699,7 +715,10 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
     /** Borra mensajes más viejos que "dias" (0 = nunca borrar). Devuelve cuántos borró. */
     purgar(dias) {
       if (!dias || dias <= 0) return 0;
-      return Number(sql.purgar.run(ahoraSeg() - dias * 86400).changes);
+      const hasta = ahoraSeg() - dias * 86400;
+      const cuantos = Number(sql.purgar.run(hasta).changes);
+      if (cuantos) sql.anotarBorrado.run('purga', '', 'mensajes', hasta);
+      return cuantos;
     },
 
     estadisticas() {

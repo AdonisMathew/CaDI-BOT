@@ -11,7 +11,7 @@ estudiante de la Tecnicatura Universitaria en Programación (UTN FRT, Tucumán,
 Argentina), construido enteramente con herramientas de capa gratuita.
 
 **En pocas palabras:** Node.js + [n8n](https://n8n.io/) + modelos de lenguaje
-(Groq) + SQLite, con más de 120 pruebas automáticas y en uso en un grupo real.
+(Groq) + SQLite, con más de 140 pruebas automáticas y en uso en un grupo real.
 
 ## Qué hace
 
@@ -111,6 +111,8 @@ Todo esto es del track Baileys, el que está en uso.
 - Resúmenes de la charla por período ("de hoy", "de anoche", "los últimos 400
   mensajes"), escritos por un workflow propio con Qwen
 - Resumen diario automático, que se pone al día solo si la compu estuvo apagada
+- Copia de seguridad semanal, que no borra una copia vieja sin comprobar que todo lo
+  suyo está en una más nueva
 - Lee la descripción del grupo (cumpleaños, alias, direcciones) cuando le
   preguntan por algo de eso
 

@@ -19,3 +19,5 @@ data/
 *.db
 *.db-wal
 *.db-shm
+# Copias de seguridad de la memoria a medio escribir
+*.db.tmp
