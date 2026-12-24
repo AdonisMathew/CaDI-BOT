@@ -1,10 +1,11 @@
 # CaDI — Baileys Bridge
 
 Puente entre WhatsApp (protocolo no oficial, vía Baileys) y n8n. No reemplaza
-a n8n: n8n sigue siendo el cerebro (Groq con el modelo `openai/gpt-oss-120b`,
-Tavily, personalidad de CaDI). Este script se encarga de todo lo que toca
+a n8n: n8n sigue siendo el cerebro (los modelos de Groq, Tavily y la
+personalidad de CaDI). Este script se encarga de todo lo que toca
 WhatsApp: recibir y mandar mensajes, ejecutar las acciones (encuestas,
-eventos, ubicaciones, imágenes, @todos) y guardar la **memoria** de los chats.
+eventos, ubicaciones, imágenes, @todos), leer las agendas de Tucumán y guardar
+la **memoria** de los chats.
 
 ⚠️ Usa un protocolo no oficial. Viola los Términos de Servicio de WhatsApp y
 el número puede ser baneado sin aviso. Usar solo con un número descartable,
@@ -15,15 +16,17 @@ nunca con tu número personal ni con el chip de Cloud API que ya tenés andando.
 | Función | Quién | Cómo se pide |
 |---|---|---|
 | Recordar de qué se está hablando | todos | automático: ve los últimos mensajes del chat |
-| Buscar lo que se dijo antes | todos | "CaDI, ¿qué dijo Vale del asado?" |
-| Guardar un dato para siempre (nota) | todos | "CaDI, acordate que el cumple de Vale es el 3 de marzo" |
+| Buscar lo que se dijo antes | todos | "CaDI, ¿qué dijo Ana del asado?" |
+| Resumir la charla de un período | todos | "CaDI resumen de las últimas 4 horas" (ver 5.5) |
+| Contar qué hay para hacer en Tucumán | todos | "CaDI, ¿qué eventos hay el sábado?" (ver 5.4) |
+| Guardar un dato para siempre (nota) | todos | "CaDI, acordate que el cumple de Ana es el 12 de marzo" |
 | Etiquetar a todos | todos (con espera de 10 min; los admins no esperan) | escribir `@todos` o `@all`, o "CaDI, avisales a todos que..." |
 | Encuestas | todos | "CaDI, armá una encuesta: viernes o sábado" |
 | Eventos de WhatsApp (con confirmación de asistencia) | todos | "CaDI, creá un evento para el asado del sábado a las 21" |
 | Ubicaciones (pin del mapa) | todos | "CaDI, mandá la ubicación de la Plaza Independencia" |
 | Imágenes con IA | todos (con topes diarios) | "CaDI, hacé una imagen de un robot tomando mate" |
-| Datos de la descripción del grupo (cumpleaños, alias, direcciones) | todos | "CaDI, ¿cuál es el alias de Vale?" |
-| Saludar cumpleaños y mandar planes para el finde | nadie lo pide: lo hace sola | ver 5.3 |
+| Datos de la descripción del grupo (cumpleaños, alias, direcciones) | todos | "CaDI, ¿cuál es el alias de Ana?" |
+| Saludar cumpleaños, mandar planes para el finde y avisar entre semana si hay algo en los lugares del grupo | nadie lo pide: lo hace sola | ver 5.3 |
 | Buscar en internet | todos | "CaDI, ¿cómo está el clima?" (asume Tucumán) |
 | Sacar gente, cambiar quién escribe, borrar notas | solo admins (`ADMIN_JIDS`) | "CaDI, sacá a @Juan" |
 | Hablarle por privado | solo admins y `PRIVADO_PERMITIDOS` | al resto le contesta una negativa y te avisa |
@@ -115,7 +118,7 @@ teléfono — el chip nuevo no necesita seguir insertado físicamente.
 
 ## 5. Conectar con n8n
 
-Hay dos workflows:
+Hay cuatro workflows:
 
 - [`workflow.json`](./workflow.json): **BOT WhatsApp - Baileys (AI Agent)**, el que contesta.
 - [`workflow-resumen-diario.json`](./workflow-resumen-diario.json): **CaDI - Resumen diario**, opcional (ver 5.2).
@@ -273,11 +276,11 @@ nombra, el modelo tiene que incluirlos. Lo que un lugar publica solo en Instagra
 no se puede leer.
 
 En la descripción, los cumpleaños van debajo de un título que diga "cumple", uno
-por renglón: `Vale 3/3`, `3 de marzo - Vale` o agrupados por mes.
+por renglón: `Ana 12/3`, `12 de marzo - Ana` o agrupados por mes.
 
 ### 5.4 Preguntas sobre qué hay para hacer
 
-"CaDI, qué eventos hay hoy?", "quién toca en Cuervo?", "qué hay el sábado?", "qué se
+"CaDI, qué eventos hay hoy?", "quién toca en tal bar?", "qué hay el sábado?", "qué se
 estrena en el cine?": el bridge reconoce la pregunta (`preguntas.js`), lee en el momento
 las mismas páginas que la agenda del finde y le pasa a CaDI lo publicado para esos días,
 con el enlace de cada nota. No hay que tocar n8n: viaja como una nota más del contexto.
@@ -316,6 +319,9 @@ Groq, sin la personalidad ni las herramientas, que le sacaban lugar a la charla.
   lo otro va al principal, solo.
 - Si el workflow no está activo o la respuesta no sirve, el pedido va al principal, como antes.
 - Para probarlo primero en un grupo, poné su id en `RESUMENES_SOLO_EN`. Vacío vale para todos.
+- El bridge lo llama en la misma dirección que el principal, con `cadi-resumen` al final. Si lo
+  tenés en otra, cargala en `N8N_RESUMEN_URL`. Si usás `N8N_WEBHOOK_TOKEN`, también lo manda acá:
+  podés poner la misma credencial Header Auth en **Pedido del bridge**.
 
 ## 6. Memoria
 
@@ -391,19 +397,22 @@ también etiqueta (dos notificaciones), dejá en `PALABRAS_TODOS` solo `@todos`.
 
 | Endpoint | Body | Qué hace |
 |---|---|---|
-| `POST /send` | `{ to, text, quotedId? }` | Manda un mensaje (a un grupo o a una persona). `quotedId` cita ese mensaje. Cada `@número` (o `@Nombre` de un integrante conocido) se manda como etiqueta real, y la negrita de Markdown (`**así**`) se pasa a la de WhatsApp (`*así*`) |
+| `POST /send` | `{ to, text, quotedId?, esRespuesta? }` | Manda un mensaje (a un grupo o a una persona). `quotedId` cita ese mensaje. `esRespuesta: false` marca el aviso de error de n8n, que nunca etiqueta a todos. Cada `@número` (o `@Nombre` de un integrante conocido) se manda como etiqueta real, y la negrita de Markdown (`**así**`) se pasa a la de WhatsApp (`*así*`) |
 | `POST /group/remove-participant` | `{ groupId, participants, motivo? }` | Saca gente del grupo (CaDI debe ser admin). Nunca saca a alguien de `ADMIN_JIDS` ni a CaDI |
 | `POST /group/set-mode` | `{ groupId, mode }` | `mode: "announcement"` (solo admins escriben) o `"not_announcement"` |
-| `POST /group/poll` | `{ chatId \| groupId, question, options }` | Encuesta. `options`: array o string separado por `\|`, entre 2 y 12 |
+| `POST /group/poll` | `{ chatId \| groupId, question, options, selectableCount? }` | Encuesta. `options`: array o string separado por `\|`, entre 2 y 12. `selectableCount`: cuántas se pueden elegir (1 si no se dice) |
 | `POST /group/event` | `{ groupId, nombre, inicio, fin?, descripcion?, lugar? }` | Evento de WhatsApp. Fechas ISO; sin zona horaria, se asume la de Tucumán |
-| `POST /group/mencionar-todos` | `{ groupId, isAdmin }` | La próxima respuesta de CaDI en ese grupo etiqueta a todos |
+| `POST /group/mencionar-todos` | `{ groupId, messageId, isAdmin? }` | La respuesta de CaDI a ese mensaje etiqueta a todos |
 | `POST /ubicacion` | `{ chatId, consulta }` | Busca el lugar en OpenStreetMap (primero en Tucumán) y manda el pin |
 | `POST /imagen` | `{ chatId, prompt, solicitante?, isAdmin? }` | Genera una imagen (Cloudflare o Pollinations) y la manda |
 | `POST /memoria/buscar` | `{ chatId, consulta?, desde?, hasta?, autor? }` | Busca en el historial de ese chat |
 | `POST /memoria/nota` | `{ chatId, texto, autor? }` | Guarda una nota del chat |
 | `POST /memoria/nota/borrar` | `{ chatId, id }` | Borra una nota |
-| `GET /memoria/pendientes` | — | Días sin resumir (para el workflow de resúmenes) |
+| `GET /memoria/pendientes` | `?dias=30&limite=6` | Días sin resumir (para el workflow **CaDI - Resumen diario**) |
 | `POST /memoria/resumen` | `{ chat, fecha, parte?, texto }` | Guarda el resumen de un día |
+| `GET /intervenciones/pendientes` | `?forzar=agenda\|cumple\|aviso` | Qué tiene para decir CaDI ahora por su cuenta. `forzar` es para probar: no mira la hora y va al grupo de prueba |
+| `POST /intervenciones/enviar` | `{ id, texto }` | Comprueba lo que escribió el modelo y, si está bien, lo manda |
+| `GET /intervenciones/estado` | — | Qué cumpleaños entendió de la descripción y qué mandó |
 | `GET /grupos` | — | Grupos donde está CaDI (id y nombre) |
 | `GET /health` | — | `200` si WhatsApp está conectado; `503` si no. Incluye el estado de la memoria y de las imágenes |
 
@@ -432,15 +441,15 @@ completo del remitente; dentro de grupos puede llegar como `...@lid`):
   "mentionedJids": [],
   "messageId": "...",
   "timestamp": 1792450000,
-  "pushName": "Vale",
+  "pushName": "Ana",
   "etiquetarTodos": false,
   "etiquetarTodosEspera": null,
   "contexto": {
     "grupo": { "nombre": "Mi Grupo", "integrantes": 12 },
     "integrantes": [{ "nombre": "Juan", "mencion": "@123456789012345" }],
-    "notas": [{ "id": 3, "texto": "El cumpleaños de Vale es el 3 de marzo" }],
+    "notas": [{ "id": 3, "texto": "El cumpleaños de Ana es el 12 de marzo" }],
     "resumenes": [{ "fecha": "2026-10-18", "texto": "Organizaron un asado..." }],
-    "historial": [{ "cuando": "20:15", "nombre": "Juan", "texto": "El sábado asado en lo de Vale" }]
+    "historial": [{ "cuando": "20:15", "nombre": "Juan", "texto": "El sábado asado en lo de Ana" }]
   }
 }
 ```
@@ -569,6 +578,19 @@ Cómo avisa:
   `/health` responde `"detenido"` con el motivo. PM2 lo sigue mostrando
   `online` (el proceso está vivo), pero CaDI no recibe nada: si no contesta,
   mirá `pm2 logs cadi-bridge` antes que nada.
+
+## 9. Pruebas automáticas
+
+```bash
+npm test
+```
+
+Corren con el test runner de Node, sin WhatsApp, sin n8n, sin claves y sin
+`npm install`. Cubren la lógica que está en módulos aparte: cuándo le hablan a
+CaDI, permisos del privado, períodos y resúmenes, agenda e intervenciones,
+turnos, formato y arranque. Lo que depende de WhatsApp de verdad se prueba a
+mano en un grupo de prueba, con la lista de
+[`docs/pruebas-grupo.md`](../docs/pruebas-grupo.md).
 
 ## Recordatorios importantes
 
