@@ -11,7 +11,7 @@ estudiante de la Tecnicatura Universitaria en Programación (UTN FRT, Tucumán,
 Argentina), construido enteramente con herramientas de capa gratuita.
 
 **En pocas palabras:** Node.js + [n8n](https://n8n.io/) + modelos de lenguaje
-(Groq) + SQLite, con más de 140 pruebas automáticas y en uso en un grupo real.
+(Groq) + SQLite, con más de 170 pruebas automáticas y en uso en un grupo real.
 
 ## Qué hace
 
@@ -23,6 +23,7 @@ Argentina), construido enteramente con herramientas de capa gratuita.
 | "CaDI, creá un evento para el asado del sábado a las 21" | crea el evento de WhatsApp, con confirmación de asistencia |
 | "CaDI, ¿cómo está el dólar?" | busca en internet antes de contestar |
 | nada, pero es viernes | manda planes para el finde por su cuenta |
+| nada, pero empezó el mes | arma los premios del mes anterior y le pide el visto bueno a su dueño |
 
 La lista completa está en [Funcionalidades](#funcionalidades).
 
@@ -52,6 +53,8 @@ herramienta usar, pero nunca decide los permisos ni a quién sacar del grupo.
 - **Los planes que manda sola se comprueban.** El modelo elige y acorta, y el
   bridge busca en la nota original el párrafo que respalda el día, la hora, el
   nombre y el lugar de cada plan. Lo que no coincide se descarta.
+- **Las citas de los premios no las escribe el modelo.** Pone un número y el bridge
+  pega el mensaje original, con quien lo dijo de verdad. Los conteos salen del código.
 - **Vive dentro de los límites gratis.** Los pedidos seguidos esperan su turno
   para no pasarse de los tokens por minuto, hay un modelo de respaldo y los
   resúmenes van por otro modelo, con cupo propio.

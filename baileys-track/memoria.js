@@ -277,6 +277,9 @@ function memoriaApagada(motivo) {
     nombrePorNumero: () => null,
     primerMensajeVivo: () => null,
     importar: () => ({ insertados: 0, salteados: 0 }),
+    mensajesEntre: nada,
+    edicionesDe: nada,
+    completar: () => 0,
     purgar: () => 0,
     estadisticas: () => ({ activa: false, motivo }),
     cerrar: () => {},
@@ -359,6 +362,9 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
        ON CONFLICT(jid) DO UPDATE SET nombre = excluded.nombre, ts = excluded.ts`
     ),
     nombres: db.prepare('SELECT jid, nombre FROM nombres'),
+    // Para los Awards (awards-mes.js): un mes entero, y los mensajes largos que tienen un título
+    entre: db.prepare('SELECT wa_id, autor_jid, autor, texto, ts, es_bot FROM mensajes WHERE chat = ? AND ts >= ? AND ts < ? ORDER BY ts, id'),
+    conTitulo: db.prepare("SELECT texto, ts FROM mensajes WHERE chat = ? AND length(texto) > 600 AND texto LIKE ? ORDER BY ts"),
     primerVivo: db.prepare(`SELECT MIN(ts) AS ts FROM mensajes WHERE chat = ? AND origen = 'vivo'`),
     purgar: db.prepare('DELETE FROM mensajes WHERE ts < ?'),
     contarMensajes: db.prepare('SELECT COUNT(*) AS n FROM mensajes'),
@@ -710,6 +716,37 @@ export function abrirMemoria({ archivo = process.env.MEMORIA_ARCHIVO || 'data/ca
         throw err;
       }
       return { insertados, salteados };
+    },
+
+    /** Los mensajes de un chat desde `desde` (incluido) hasta `hasta` (sin incluir), en segundos */
+    mensajesEntre: (chat, desde, hasta) =>
+      sql.entre.all(chat, desde, hasta).map((f) => ({ waId: f.wa_id, jid: f.autor_jid, autor: f.autor, texto: f.texto, ts: f.ts, esBot: !!f.es_bot })),
+
+    /** Los mensajes largos que contienen ese título (los Awards de otros meses), del más viejo al más nuevo */
+    edicionesDe: (chat, titulo) => sql.conTitulo.all(chat, `%${titulo}%`),
+
+    /**
+     * Suma los mensajes que faltaban (de exportado.js), aunque sean posteriores a que CaDI entrara.
+     * Dos iguales en el mismo minuto son dos mensajes: el exportado de Android no trae segundos, así
+     * que el segundo se guarda un segundo después. Devuelve cuántos sumó.
+     */
+    completar(chat, filas) {
+      let sumados = 0;
+      const vistos = new Map();
+      db.exec('BEGIN');
+      try {
+        for (const f of filas) {
+          const k = `${f.ts}|${f.autor}|${f.texto}`;
+          const n = vistos.get(k) || 0;
+          vistos.set(k, n + 1);
+          sumados += Number(sql.insertar.run(null, chat, f.jid || null, f.autor || 'Alguien', f.texto, f.ts + Math.min(n, 59), f.esBot ? 1 : 0, 'export').changes);
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+      return sumados;
     },
 
     /** Borra mensajes más viejos que "dias" (0 = nunca borrar). Devuelve cuántos borró. */

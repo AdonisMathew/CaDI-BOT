@@ -158,6 +158,27 @@ memoria está separada por chat.
 
 ---
 
+## 5. CADI Awards
+
+Necesita `AWARDS_GRUPO` (el grupo real, de donde lee) y `AWARDS_ENSAYO` (el grupo de prueba, donde
+publica) en el `.env`, y el bridge reiniciado. Los mensajes van **por privado** a CaDI, desde tu número.
+
+| ✔ | Mensaje | Qué se espera |
+|---|---|---|
+| [ ] | `awards` | Dice cuántos mensajes y momentos tiene del mes, si puede faltar charla y qué Awards de otros meses encontró. |
+| [ ] | El chat exportado del grupo real, como documento (`.txt` o `.zip`) | Dice cuántos mensajes sumó. Mandado otra vez, que no le faltaba ninguno. |
+| [ ] | El chat exportado de **otro** grupo | Dice que no coincide y no suma nada. |
+| [ ] | `awards de prueba` (después de un rato, cuando haya 6 momentos o más) | Llega el mensaje entero y, aparte, la lista numerada de premios. |
+| [ ] | `awards sin 2` | Llega de nuevo, sin ese premio. |
+| [ ] | `awards sumá ...` y algo que haya pasado este mes | Agrega un premio sobre eso, con una cita real. |
+| [ ] | El borrador copiado, con una palabra cambiada | Contesta que usa tu versión. |
+| [ ] | `mandá los awards` | Salen en el **grupo de prueba**, con tu cambio. En el real, nada. |
+
+Lo que hay que mirar en el texto: que cada cita sea de quien dice, que lo que cuenta entre cita y cita
+haya pasado así, y si da risa.
+
+---
+
 ## Qué anotar si algo falla
 
 Para cada caso que no dé lo esperado:

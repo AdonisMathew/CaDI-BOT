@@ -4,7 +4,7 @@
 // grupo. Lo que pasa después ya lo guarda el bridge solo, en vivo.
 //
 // 1. En el teléfono: abrí el grupo → ⋮ → Más → Exportar chat → "Sin archivos" → guardá el .txt
-//    (si viene en un .zip, descomprimilo: adentro está el .txt)
+//    (si viene en un .zip, va tal cual)
 // 2. En esta carpeta (baileys-track), con el bridge corriendo o no:
 //
 //      node importar-chat.js "C:\ruta\Chat de WhatsApp con Mi Grupo.txt" --grupo "Mi Grupo"
@@ -18,7 +18,8 @@
 
 import 'dotenv/config';
 import fs from 'node:fs';
-import { abrirMemoria, fechaHoraLarga, localASeg } from './memoria.js';
+import { parsearExportado, textoDelArchivo } from './exportado.js';
+import { abrirMemoria, fechaHoraLarga } from './memoria.js';
 
 // ---------- Argumentos ----------
 const args = process.argv.slice(2);
@@ -38,99 +39,6 @@ if (!archivo || (!chatArg && !grupoArg)) {
   node importar-chat.js "<archivo .txt exportado>" --chat 120363XXXXXXXXXXXX@g.us
 Opciones: --prueba (no guarda nada)   --formato mdy (si las fechas vienen mes/día)`);
   process.exit(1);
-}
-
-// ---------- Lectura y parseo ----------
-
-// Una línea que empieza un mensaje. Cubre Android e iPhone, con o sin coma, segundos y "p. m.":
-//   19/10/26, 20:22 - Juan: hola
-//   19/10/2026 8:22 p. m. - Juan: hola
-//   [19/10/26, 20:22:13] Juan: hola
-const INICIO =
-  /^\[?(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4}),?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap])\.?\s*m\.?)?\]?\s*(?:-\s*)?(.*)$/i;
-
-// Reemplazos de lo que WhatsApp escribe en vez de los archivos
-const MULTIMEDIA = [
-  [/^<?(multimedia omitido|media omitted)>?$/i, '[multimedia]'],
-  [/^<?(imagen omitida|image omitted)>?$/i, '[foto]'],
-  [/^<?(video omitido|video omitted)>?$/i, '[video]'],
-  [/^<?(audio omitido|audio omitted)>?$/i, '[audio]'],
-  [/^<?(sticker omitido|sticker omitted)>?$/i, '[sticker]'],
-  [/^<?(gif omitido|gif omitted)>?$/i, '[gif]'],
-  [/^<?(documento omitido|document omitted)>?$/i, '[archivo]'],
-  [/^<adjunto: .*>$/i, '[archivo]'],
-  [/^<attached: .*>$/i, '[archivo]'],
-  [/\(archivo adjunto\)$/i, '[archivo]'],
-];
-const BORRADO = /^(se eliminó este mensaje|eliminaste este mensaje|this message was deleted|you deleted this message)\.?$/i;
-const EDITADO = /\s*<(se editó este mensaje|this message was edited)\.?>\s*$/i;
-
-function limpiarTexto(texto) {
-  let t = texto.replace(EDITADO, '').trim();
-  for (const [re, reemplazo] of MULTIMEDIA) if (re.test(t)) return reemplazo;
-  return t;
-}
-
-function parsear(contenido, formato) {
-  // Espacios raros de WhatsApp (U+202F antes de "p. m.", U+00A0) y marcas invisibles de dirección
-  const lineas = contenido
-    .replace(/^\uFEFF/, '')
-    .replace(/[\u202F\u00A0]/g, ' ')
-    .replace(/[\u200E\u200F\u202A-\u202E]/g, '')
-    .split(/\r?\n/);
-
-  const crudos = [];
-  for (const linea of lineas) {
-    const m = INICIO.exec(linea);
-    if (m) crudos.push({ partes: m, texto: m[8] });
-    else if (crudos.length) crudos.at(-1).texto += `\n${linea}`; // mensaje de varias líneas
-  }
-
-  // ¿Día/mes o mes/día? Si algún primer número pasa de 12, seguro es el día
-  let mdy = formato === 'mdy';
-  if (!formato) {
-    const primeros = crudos.map((c) => +c.partes[1]);
-    const segundos = crudos.map((c) => +c.partes[2]);
-    mdy = !primeros.some((n) => n > 12) && segundos.some((n) => n > 12);
-  }
-
-  const filas = [];
-  let sistema = 0;
-  let borrados = 0;
-  let invalidos = 0;
-  for (const { partes, texto } of crudos) {
-    const [, a, b, año, h, min, seg, ampm] = partes;
-    const dia = mdy ? +b : +a;
-    const mes = mdy ? +a : +b;
-    let hora = +h;
-    if (ampm) {
-      const pm = ampm.toLowerCase() === 'p';
-      if (pm && hora < 12) hora += 12;
-      if (!pm && hora === 12) hora = 0;
-    }
-    const añoCompleto = año.length === 2 ? 2000 + +año : +año;
-    if (mes < 1 || mes > 12 || dia < 1 || dia > 31 || hora > 23) {
-      invalidos++;
-      continue;
-    }
-
-    // "Nombre: mensaje". Sin los dos puntos es un aviso del sistema ("X se unió", etc.)
-    const separador = texto.indexOf(': ');
-    if (separador <= 0 || separador > 60) {
-      sistema++;
-      continue;
-    }
-    const autor = texto.slice(0, separador).trim();
-    const mensaje = limpiarTexto(texto.slice(separador + 2));
-    if (!mensaje) continue;
-    if (BORRADO.test(mensaje)) {
-      borrados++;
-      continue;
-    }
-    filas.push({ autor, texto: mensaje, ts: localASeg(añoCompleto, mes, dia, hora, +min, +(seg ?? 0)) });
-  }
-  filas.sort((x, y) => x.ts - y.ts);
-  return { filas, sistema, borrados, invalidos, mdy };
 }
 
 // ---------- Id del grupo ----------
@@ -170,7 +78,7 @@ if (!fs.existsSync(archivo)) {
   console.error(`❌ No existe el archivo: ${archivo}`);
   process.exit(1);
 }
-const { filas, sistema, borrados, invalidos, mdy } = parsear(fs.readFileSync(archivo, 'utf8'), formatoArg);
+const { filas, sistema, borrados, invalidos, mdy } = parsearExportado(textoDelArchivo(fs.readFileSync(archivo)), formatoArg);
 if (!filas.length) {
   console.error('❌ No encontré mensajes en el archivo. ¿Es el .txt exportado de WhatsApp?');
   process.exit(1);
