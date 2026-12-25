@@ -600,3 +600,10 @@ claves nuevas. Con la sesión rota, la respuesta del teléfono tampoco se entien
 pide de nuevo, y así sin fin.
 Solución: el contador de reintentos (`msgRetryCounterCache`) arranca en 1, y el primer pedido ya lleva las
 claves para rearmar la sesión.
+
+**Un modelo gratis junta el material, pero no escribe como uno grande**
+Problema: con la charla inventada, el modelo de los resúmenes saca bien los momentos y las citas, pero
+no une dos cosas que pasaron en días distintos, y ahí está la gracia de los Awards.
+Solución: que los pueda escribir otro. El dueño le manda a CaDI el mensaje entero por privado, ella
+busca a quién corresponde cada `@nombre`, avisa cuáles no conoce y lo publica con su permiso. El
+borrador propio queda para comparar.

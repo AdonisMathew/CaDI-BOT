@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localASeg } from '../memoria.js';
 import {
-  armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, escribirPremio, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros,
+  armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, escribirPremio, etiquetar, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros,
   material, mesDe, nombresVisibles, premiosFijos, promptPremio, racha, repartir, textoDeRacha, tramosDelDia, ubicarCita,
 } from '../awards.js';
 import { EDICIONES } from './charla-inventada.js';
@@ -263,4 +263,11 @@ test('entiende lo que le contesta el dueño', () => {
   // Un "no mandes los awards" no puede publicar nada
   assert.notEqual(tipo('no mandes los awards', true), 'publicar');
   assert.notEqual(tipo('todavía no mandá los awards', true), 'publicar');
+});
+
+test('etiqueta por el nombre corto o el entero, sin fijarse en tildes ni mayúsculas', () => {
+  const r = etiquetar('@Eli Gómez ganó. @ELI perdió. @Cain y @Beto: hola. mail@Eli', { Eli: '1@lid', 'Eli Gómez': '1@lid', 'Caín': '2@lid' });
+  assert.equal(r.texto, '@Eli Gómez ganó. @Eli perdió. @Caín y @Beto: hola. mail@Eli');
+  assert.deepEqual([r.si.length, r.no], [2, ['Beto']]);
+  assert.deepEqual(r.etiquetas, { 'Eli Gómez': '1@lid', Eli: '1@lid', 'Caín': '2@lid' });
 });

@@ -15,7 +15,7 @@ import { ahoraSeg, fechaHoraCorta, fechaISO, horaCorta, normalizar } from './mem
 import { AJUSTES } from './resumen.js';
 import { compararConLaMemoria, movimientoDe, parsearExportado, textoDelArchivo } from './exportado.js';
 import {
-  contar, diaSocial, escribirPremio, ejemplosDe, leerEdicion, leerMomentos, leerPedido, mesAnterior, mesDe,
+  contar, diaSocial, escribirPremio, ejemplosDe, etiquetar, leerEdicion, leerMomentos, leerPedido, mesAnterior, mesDe, mesDelTitulo,
   nombresVisibles, promptLectura, redactar, textoDelMensaje, TITULO, tramosDelDia,
 } from './awards.js';
 
@@ -243,7 +243,7 @@ export function crearAwards(op) {
     const datos = reunir(clave);
     const borrador = await redactar({ ...datos, pedir, maximo: op.maximo });
     const e = mesGuardado(clave);
-    e.borrador = { ...borrador, texto: textoDelMensaje(borrador), etiquetas: datos.etiquetas, prueba, editado: false };
+    e.borrador = { ...borrador, texto: textoDelMensaje(borrador), etiquetas: datos.etiquetas, prueba, editado: false, puesto: ahora() };
     guardarMes(clave);
     logger.info({ mes: clave, premios: borrador.premios.length, caracteres: e.borrador.texto.length }, '🏆 Awards: borrador listo');
     await mostrar(clave);
@@ -319,13 +319,18 @@ export function crearAwards(op) {
 
   // ---------- Lo que pide el dueño ----------
 
+  const yaSalieron = (clave) => !!mesGuardado(clave).publicado || ediciones().some((x) => x.mes === clave);
   const ultimoBorrador = () => {
     const actual = fechaISO(ahora()).slice(0, 7);
     // El de prueba del mes en curso solo cuenta si no hay uno de verdad esperando
     const previo = mesAnterior(actual);
     const e = mesGuardado(previo);
-    if (e.borrador && !e.publicado) return previo;
-    if (mesGuardado(actual).borrador) return actual;
+    const deEste = mesGuardado(actual).borrador;
+    // Si lo último fue un mensaje escrito por él, es ese, sea de este mes o del pasado
+    const [ultimo, b] = (deEste?.puesto || 0) > (e.borrador?.puesto || 0) ? [actual, deEste] : [previo, e.borrador];
+    if (b?.editado && !mesGuardado(ultimo).publicado) return ultimo;
+    if (e.borrador && !e.publicado && !yaSalieron(previo)) return previo;
+    if (deEste) return actual;
     return e.borrador ? previo : null;
   };
 
@@ -347,6 +352,35 @@ export function crearAwards(op) {
       return alDueño(`No me confirmaron el envío (${err.message}). Fijate en el grupo si salieron; si no, decime otra vez *mandá los awards*.`);
     }
     return alDueño(ensayo ? '🏆 Listo, los mandé al grupo de prueba.' : '🏆 Listo, ya están en el grupo.');
+  }
+
+  /** El mensaje que escribió él, haya o no un borrador: va tal cual, con las etiquetas que se puedan */
+  async function usarElSuyo(texto, clave) {
+    const actual = fechaISO(ahora()).slice(0, 7);
+    const cual = mesDelTitulo(texto) ?? clave ?? actual;
+    if (![actual, mesAnterior(actual)].includes(cual)) return alDueño(`Esos son los Awards de ${mesDe(cual).nombre}. Solo puedo mandar los de este mes o los del mes pasado.`);
+    const e = mesGuardado(cual);
+    if (!ensayo && yaSalieron(cual)) return alDueño(`Los Awards de ${mesDe(cual).nombre} ya están en el grupo.`);
+    const { etiquetas, texto: listo, si, no } = etiquetar(texto, conocidos());
+    e.borrador = { premios: [], fuera: [], ...e.borrador, texto: listo, etiquetas, editado: true, prueba: false, puesto: ahora() };
+    guardarMes(cual);
+    return alDueño([
+      `Uso tu versión de los Awards de ${mesDe(cual).nombre}. Cuando quieras: *mandá los awards*${ensayo ? ', y van al grupo de prueba' : ''}.`,
+      si.length && `Voy a etiquetar a ${si.join(', ')}.`,
+      no.length && `No sé quién es ${no.map((n) => `@${n}`).join(', ')}, así que ahí queda el nombre escrito. Si lo cambiás por como figura en el grupo, mandámelo de nuevo.`,
+    ].filter(Boolean).join('\n\n'));
+  }
+
+  // Cómo se puede nombrar a cada uno -> su jid: el nombre corto y el entero de la agenda
+  function conocidos() {
+    const salida = {};
+    for (const f of filasEntre(ahora() - 150 * DIA, ahora() + 60).filas) {
+      if (!f.jid) continue;
+      salida[f.nombre] = f.jid;
+      const entero = nombreDe(f).normalize('NFKC').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+      if (entero) salida[entero] ??= f.jid;
+    }
+    return salida;
   }
 
   const RAIZ = (t) => (normalizar(t).match(/[a-z0-9]+/g) || []).filter((p) => p.length >= 4).map((p) => p.slice(0, 5));
@@ -410,16 +444,13 @@ export function crearAwards(op) {
   async function atender(p) {
     const actual = fechaISO(ahora()).slice(0, 7);
     const clave = ultimoBorrador();
-    if (['publicar', 'sacar', 'sumar', 'texto'].includes(p.tipo) && !clave) return alDueño('Todavía no hay un borrador de los Awards. Con *awards de prueba* te armo uno con lo que leí del mes.');
+    if (['publicar', 'sacar', 'sumar'].includes(p.tipo) && !clave) return alDueño('Todavía no hay un borrador de los Awards. Con *awards de prueba* te armo uno con lo que leí del mes, o mandame el tuyo entero por acá.');
     const e = clave && mesGuardado(clave);
     switch (p.tipo) {
       case 'publicar':
         return publicar(clave);
       case 'texto':
-        e.borrador.texto = p.texto;
-        e.borrador.editado = true;
-        guardarMes(clave);
-        return alDueño('Uso tu versión. Cuando quieras: *mandá los awards*.');
+        return usarElSuyo(p.texto, clave);
       case 'sacar': {
         if (e.borrador.editado) return alDueño('Ese borrador lo corregiste vos: sacá el premio del texto y mandámelo de nuevo.');
         const quedan = e.borrador.premios.filter((_, i) => !p.numeros.includes(i + 1));

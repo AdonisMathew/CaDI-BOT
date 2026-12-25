@@ -339,6 +339,9 @@ premiado etiquetado. No hay que importar nada en n8n: usa el workflow de los res
    y qué Awards de otros meses encontró en su memoria.
 4. Cuando te guste cómo salen, borrá el valor de `AWARDS_ENSAYO` y reiniciá.
 
+**Si los escribís vos** (o con otro modelo): mandáselos enteros por privado, empezando por el título
+`CADI AWARDS — DICIEMBRE 2026`, con cada persona como `@Nombre`. Después, *mandá los awards*.
+
 **Lo que le podés contestar por privado:**
 
 | Mensaje | Qué hace |
@@ -350,7 +353,7 @@ premiado etiquetado. No hay que importar nada en n8n: usa el workflow de los res
 | `awards sumá la fiesta del 31/10` | Busca eso en la charla del mes y escribe un premio |
 | `awards de nuevo` | Los escribe otra vez |
 | `awards con lo que hay` | No espera el chat exportado |
-| el borrador entero, corregido | Usa ese texto tal cual |
+| los Awards enteros, escritos o corregidos por vos | Usa ese texto tal cual, aunque no haya borrador, y te dice a quién va a poder etiquetar |
 
 **El mes completo.** CaDI no ve lo que se escribe con la compu apagada: al volver, WhatsApp le manda
 los mensajes atrasados, pero no hay forma de saber si son todos. Por eso anota cuándo estuvo
