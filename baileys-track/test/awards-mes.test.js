@@ -96,6 +96,38 @@ test('si lo corrige a mano, va su texto tal cual, también después de un reinic
   assert.equal(e.grupo[0].texto, suyo);
 }));
 
+test('publica los que escribió él aunque no haya borrador, y dice a quién etiqueta', conCierre(async (e) => {
+  e.ahora = en(12, 31, 21);
+  const suyo = `🏆 *CADI AWARDS — DICIEMBRE 2026* 🏆\n\n🧉 *Presidenta del Mate*\n@ana\n${'Tomó mate todo el mes. '.repeat(15)}\n\n🏍️ *Piloto*\n@Dani & @Zoe\nDijo _"@all vengan"_.`;
+  await e.decir(suyo);
+  assert.match(e.privados.at(-1), /Uso tu versión de los Awards de diciembre/);
+  assert.match(e.privados.at(-1), /etiquetar a Ana, Dani\./);
+  assert.match(e.privados.at(-1), /No sé quién es @Zoe,/);
+  assert.equal(e.grupo.length, 0);
+  await e.decir('mandá los awards');
+  assert.equal(e.grupo[0].jid, GRUPO);
+  assert.equal(e.grupo[0].texto, suyo.replace('@ana', '@Ana'));
+  assert.deepEqual(Object.keys(e.grupo[0].etiquetas), ['Ana', 'Dani']);
+  // Ya salieron: el 1 no arma otros
+  const n = e.privados.length;
+  await e.hasta(localASeg(2027, 1, 2, 12));
+  assert.equal(e.privados.length, n);
+  await e.decir(suyo.replace('DICIEMBRE', 'AGOSTO'));
+  assert.match(e.privados.at(-1), /Solo puedo mandar/);
+}));
+
+test('en ensayo se puede probar con los del mes pasado, y no tapan al ensayo de este', conCierre(async (e) => {
+  await e.prendida(en(12, 20));
+  await e.decir(EDICIONES[1]);
+  await e.decir('mandá los awards');
+  assert.match(e.grupo.at(-1).texto, /NOVIEMBRE/);
+  e.ahora += 60;
+  await e.decir('awards de prueba');
+  await e.decir('mandá los awards');
+  assert.match(e.grupo.at(-1).texto, /DICIEMBRE/);
+  assert.ok(e.grupo.every((g) => g.jid === ENSAYO));
+}, { ensayo: ENSAYO }));
+
 test('en ensayo va al grupo de prueba y no cuenta como publicado', conCierre(async (e) => {
   await e.prendida(en(12, 20));
   await e.decir('awards de prueba');

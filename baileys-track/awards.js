@@ -387,9 +387,8 @@ const DE_SIEMPRE = /^(?:muletilla|evento|en memoria|cierre|corresponsal)/;
  */
 export function leerEdicion(texto) {
   const t = String(texto).replace(/[\u200E\u200F\u2066-\u2069]/g, '');
-  const cabeza = new RegExp(`${TITULO}[^\\p{L}]*(${MESES.join('|')})\\s+(\\d{4})`, 'iu').exec(t.slice(0, 200));
-  if (!cabeza) return null;
-  const mes = `${cabeza[2]}-${String(MESES.indexOf(cabeza[1].toLowerCase()) + 1).padStart(2, '0')}`;
+  const mes = mesDelTitulo(t);
+  if (!mes) return null;
   const premios = [];
   for (const b of t.split(/\n\s*\n/)) {
     const m = BLOQUE.exec(b.trim());
@@ -411,6 +410,34 @@ export function leerEdicion(texto) {
 
 const mismoNombre = (a, b) => !!a && !!b && (normalizar(a) === normalizar(b) || palabras(a)[0] === palabras(b)[0]);
 const mismoTitulo = (a, b) => plano(a) === plano(b);
+
+/** "CADI AWARDS — NOVIEMBRE 2026" -> "2026-11", o null */
+export function mesDelTitulo(texto) {
+  const m = new RegExp(`${TITULO}[^\\p{L}]*(${MESES.join('|')})\\s+(\\d{4})`, 'iu').exec(String(texto).slice(0, 200));
+  return m && `${m[2]}-${String(MESES.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * A quiénes se puede etiquetar en un texto escrito a mano. quienes: { nombre: jid }.
+ * Devuelve { texto (con cada @nombre escrito como en la lista), etiquetas, si, no }.
+ */
+export function etiquetar(texto, quienes) {
+  const lista = Object.entries(quienes).map(([nombre, jid]) => ({ nombre, jid, partes: palabras(nombre) })).filter((q) => q.partes.length).sort((a, b) => b.partes.length - a.partes.length);
+  const etiquetas = {};
+  const si = new Map();
+  const no = new Set();
+  const listo = texto.replace(/(?<![\p{L}\p{N}])@([\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,3})/gu, (todo, dicho) => {
+    const sueltas = dicho.split(' ');
+    const p = sueltas.map(normalizar);
+    if (['all', 'todos', 'todes', 'everyone', 'cadi'].includes(p[0]) || /^\d+$/.test(p[0])) return todo;
+    const quien = lista.find((q) => q.partes.every((x, i) => x === p[i]));
+    if (!quien) { no.add(sueltas[0]); return todo; }
+    etiquetas[quien.nombre] = quien.jid;
+    si.set(quien.jid, quien.nombre);
+    return `@${[quien.nombre, ...sueltas.slice(quien.partes.length)].join(' ')}`;
+  });
+  return { texto: listo, etiquetas, si: [...si.values()], no: [...no] };
+}
 
 /** Cuántas ediciones seguidas hasta la anterior ganó esa persona ese premio */
 export function racha(ediciones, titulo, persona) {
