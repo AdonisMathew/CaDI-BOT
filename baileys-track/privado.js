@@ -128,3 +128,31 @@ export function textoAvisoPrivado({ nombre, ids, texto, cuando, contestoNegativa
   lineas.push('Para dejarle hablarme por privado, sumá su id a PRIVADO_PERMITIDOS en el .env.');
   return lineas.join('\n');
 }
+
+// WhatsApp contestó que no (por ejemplo, "bad-request"): el mensaje no salió, y se puede probar de
+// otra forma sin que llegue dos veces. Si no contestó, no se sabe
+const loRechazaron = (err) => typeof err?.data === 'number' || /bad-request|not-acceptable|item-not-found|forbidden|not-authorized/i.test(err?.message || '');
+
+// Escribirle al dueño. La misma persona tiene dos direcciones (número y LID) y WhatsApp puede
+// rechazar una. Primero va al chat donde escribió por última vez, que seguro anda; si no, al resto.
+//   caras: () => sus direcciones conocidas; enviar: (jid) => promesa
+export function crearChatDelDueño({ caras, logger }) {
+  let ultimo = null;
+  return {
+    escribio(jid) { ultimo = jid; },
+    async mandar(enviar) {
+      const destinos = [...new Set([ultimo, ...caras()].filter(Boolean))];
+      if (!destinos.length) throw new Error('no hay a quién escribirle');
+      for (const [i, jid] of destinos.entries()) {
+        try {
+          return await enviar(jid);
+        } catch (err) {
+          const queda = i < destinos.length - 1 && loRechazaron(err);
+          logger.warn({ motivo: err.message, codigo: err.data ?? null, direccion: jid.split('@')[1], pruebaOtra: queda, donde: String(err.stack || '').split('\n').slice(1, 5).map((l) => l.trim().replace(/\(.*[\\/]/, '(')) }, 'WhatsApp no aceptó un mensaje para el dueño');
+          if (!queda) throw err;
+          ultimo = null;
+        }
+      }
+    },
+  };
+}

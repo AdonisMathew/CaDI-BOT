@@ -585,3 +585,18 @@ Solución (`exportado.js`): anotar cuándo no hubo conexión y pedir el chat exp
 Compararlo tiene su vuelta: el exportado no trae segundos, usa los nombres de la agenda y no los de
 WhatsApp, y escribe distinto las etiquetas y los archivos. Se emparejan por minuto y por las letras del
 texto, y de esas parejas sale quién es quién. Un chat que casi no coincide se rechaza.
+
+**CaDI leía los privados pero no podía contestarlos**
+Problema: al prender los Awards, CaDI recibió los pedidos y el chat exportado, pero WhatsApp rechazó
+cada respuesta con `bad-request`. Los avisos al dueño salían siempre a la dirección del `.env`
+(`AVISOS_JID`), y no a la del chat donde escribió: una misma persona tiene dos, el número y el LID.
+Solución (`privado.js`, con pruebas): se le contesta en el chat donde escribió por última vez, y si
+WhatsApp rechaza una dirección se prueba la otra. Si no contesta, no se prueba: pudo haber salido.
+
+**"No matching sessions found" cada 5 segundos**
+Problema: el log se llenaba de mensajes del propio teléfono de CaDI que no se podían descifrar. Cuando
+un mensaje no se entiende, Baileys le pide al teléfono que lo reenvíe, pero en el primer pedido no manda
+claves nuevas. Con la sesión rota, la respuesta del teléfono tampoco se entiende, llega con otro id, se
+pide de nuevo, y así sin fin.
+Solución: el contador de reintentos (`msgRetryCounterCache`) arranca en 1, y el primer pedido ya lleva las
+claves para rearmar la sesión.
