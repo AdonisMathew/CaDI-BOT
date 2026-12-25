@@ -210,3 +210,23 @@ test('quien pidió no estar en la memoria no entra por el chat exportado', conCi
   await e.awards.exportado(async () => exportadoDe(e.charla));
   assert.ok(deEli(0));
 }, { hayExcluidos: true, sinVer: (ts) => charlaInventada({ porDia: 14 }).some((f) => f.nombre === 'Eli' && f.ts === ts) }));
+
+test('aunque esté leyendo, "awards" se contesta al toque y lo demás avisa que espera', async () => {
+  let soltar;
+  const lento = new Promise((r) => (soltar = r));
+  const e = escenario({ desde: en(12, 20), pedirAlModelo: async () => { await lento; return 'NADA'; } });
+  try {
+    const leyendo = e.awards.revisar();
+    e.awards.pedido('awards');
+    await new Promise((r) => setImmediate(r));
+    assert.match(e.privados[0], /CADI Awards/);
+    e.awards.pedido('awards de prueba');
+    await new Promise((r) => setImmediate(r));
+    assert.match(e.privados[1], /^Te leí/);
+    assert.equal(e.privados.length, 2);
+    soltar();
+    await leyendo;
+    await e.awards.esperar();
+    assert.match(e.privados[2], /Todavía leí poco/);
+  } finally { e.cerrar(); }
+});

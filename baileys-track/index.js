@@ -47,6 +47,7 @@ import {
 import { buscarLugar, generarImagen, imagenesNoConfiguradas } from './servicios.js';
 import {
   FRASES_PRIVADO,
+  crearChatDelDueño,
   crearFiltroPrivado,
   crearIdentidades,
   listaDeJids,
@@ -228,6 +229,7 @@ const MEMORIA_EXCLUIR = new Set(listaDeJids(process.env.MEMORIA_EXCLUIR));
 
 // Las dos caras (número y LID) de cada persona, y quién puede hablarle por privado
 const identidades = crearIdentidades();
+const chatDelDueño = crearChatDelDueño({ caras: () => identidades.expandir(AVISOS_JID), logger });
 const esJidDeAdmin = (jid) => identidades.expandir(jid).some((id) => ADMIN_JIDS.includes(id));
 const filtroPrivado = crearFiltroPrivado({
   activo: PRIVADO_SOLO_ADMINS,
@@ -323,6 +325,21 @@ function recordarEnviado(result) {
   if (enviados.size > 500) enviados.delete(enviados.keys().next().value);
 }
 
+// Cuántas veces se pidió de nuevo un mensaje que no se pudo descifrar. Baileys cuenta desde 0: la
+// primera vez le pide al teléfono de CaDI que lo reenvíe, sin mandarle claves nuevas. Si lo que está
+// roto es la sesión con ese teléfono, su respuesta tampoco se descifra, se pide de nuevo, y así cada
+// 5 segundos para siempre. Contando desde 1, el primer pedido ya lleva las claves y la sesión se rearma
+const cuentas = new Map();
+const reintentos = {
+  get: (k) => cuentas.get(k) ?? 1,
+  set(k, n) {
+    cuentas.set(k, n);
+    if (cuentas.size > 1000) cuentas.delete(cuentas.keys().next().value);
+  },
+  del: (k) => cuentas.delete(k),
+  flushAll: () => cuentas.clear(),
+};
+
 // Últimos mensajes recibidos: para poder responder citándolos
 const recibidos = new Map();
 function recordarRecibido(msg) {
@@ -379,6 +396,7 @@ async function conectarWhatsApp() {
     printQRInTerminal: false, // manejamos el QR nosotros abajo, más confiable entre versiones
     markOnlineOnConnect: false, // así el teléfono de CaDI sigue recibiendo notificaciones
     getMessage: async (key) => enviados.get(key.id),
+    msgRetryCounterCache: reintentos,
     cachedGroupMetadata: async (jid) => grupoEnCache(jid),
   });
   sock = nuevo;
@@ -599,6 +617,15 @@ async function convocarATodos(msg, chat, isAdmin) {
   }
 }
 
+// ---------- Mensajes para el dueño ----------
+
+const mandarAlDueño = (texto, queEs) =>
+  chatDelDueño.mandar(async (jid) => {
+    const result = await conTimeout(sock.sendMessage(jid, { text: texto }), 30000, `sendMessage (${queEs})`);
+    recordarEnviado(result);
+    guardarDeCaDI(jid, result, texto);
+  });
+
 // ---------- Privado sin permiso ----------
 
 // Alguien que no es admin (ni está en PRIVADO_PERMITIDOS) le escribió a CaDI por privado.
@@ -634,9 +661,7 @@ async function atenderPrivadoSinPermiso(msg, ids, texto, ts) {
     horasEntreAvisos: PRIVADO_AVISO_HORAS,
   });
   try {
-    const result = await conTimeout(sock.sendMessage(AVISOS_JID, { text: aviso }), 30000, 'sendMessage (aviso de privado)');
-    recordarEnviado(result);
-    guardarDeCaDI(AVISOS_JID, result, aviso);
+    await mandarAlDueño(aviso, 'aviso de privado');
     logger.info({ a: AVISOS_JID }, '🔔 Aviso enviado: alguien sin permiso escribió por privado');
   } catch (err) {
     logger.warn({ motivo: err.message }, 'No se pudo mandar el aviso de privado');
@@ -867,7 +892,10 @@ const awards =
         grupo: AWARDS_GRUPO,
         ensayo: AWARDS_ENSAYO,
         pedirAlModelo,
-        alDueño: (texto) => mandarAwards(AVISOS_JID, texto),
+        alDueño: async (texto) => {
+          if (!(await esperarConexion())) throw new Error('WhatsApp está desconectado');
+          await mandarAlDueño(texto, 'awards');
+        },
         alGrupo: mandarAwards,
         conectado: () => conectado,
         ocupado: () => resumenesEnCurso > 0,
@@ -975,7 +1003,9 @@ function procesarEntrante(msg, type) {
   // Lo que el dueño dice por privado sobre los Awards ("mandá los awards", el chat exportado) lo
   // resuelve el bridge, sin que lo interprete el modelo. Vale aunque llegue tarde: lo puede haber
   // mandado con la compu apagada
-  if (awards && !isGroup && esDelDueño(ids) && ahoraSeg() - ts < 3 * 86400) {
+  const delDueño = !isGroup && esDelDueño(ids);
+  if (delDueño) chatDelDueño.escribio(remoteJid);
+  if (awards && delDueño && ahoraSeg() - ts < 3 * 86400) {
     if (contenido.documentMessage ? atenderExportado(msg, contenido.documentMessage) : awards.pedido(textoDe(contenido))) return;
   }
 
@@ -1887,9 +1917,7 @@ async function avisarDelRespaldo(texto) {
   if (!AVISOS_JID) return true; // no hay a quién: ya quedó en el log
   if (!(await esperarConexion())) return false;
   try {
-    const result = await conTimeout(sock.sendMessage(AVISOS_JID, { text: texto }), 30000, 'sendMessage (aviso del respaldo)');
-    recordarEnviado(result);
-    guardarDeCaDI(AVISOS_JID, result, texto);
+    await mandarAlDueño(texto, 'aviso del respaldo');
     return true;
   } catch (err) {
     logger.warn({ motivo: err.message }, 'No se pudo mandar el aviso de la copia de seguridad');

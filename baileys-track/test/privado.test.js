@@ -1,7 +1,7 @@
 // Pruebas de privado.js. Correr con: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crearFiltroPrivado, crearIdentidades, listaDeJids, normalizarJid, textoAvisoPrivado } from '../privado.js';
+import { crearChatDelDueño, crearFiltroPrivado, crearIdentidades, listaDeJids, normalizarJid, textoAvisoPrivado } from '../privado.js';
 
 const ADMIN_TEL = '5493810000001@s.whatsapp.net';
 const ADMIN_LID = '111111111111111@lid';
@@ -105,4 +105,25 @@ test('aviso: sin número conocido dice "número oculto"', () => {
   assert.match(t, /sin nombre \(número oculto\)/);
   assert.match(t, /No le contesté/);
   assert.ok(!t.includes('próximas'));
+});
+
+test('al dueño se le escribe donde escribió, y si WhatsApp rechaza una dirección se prueba la otra', async () => {
+  const avisos = [];
+  const chat = crearChatDelDueño({ caras: () => [ADMIN_TEL, ADMIN_LID], logger: { warn: (d) => avisos.push(d) } });
+  const probados = [];
+  const rechaza = (malos, error) => async (jid) => {
+    probados.push(jid);
+    if (malos.includes(jid)) throw error;
+  };
+  const no = Object.assign(new Error('bad-request'), { data: 400 });
+  await chat.mandar(rechaza([ADMIN_TEL], no));
+  assert.deepEqual(probados.splice(0), [ADMIN_TEL, ADMIN_LID]);
+  assert.equal(avisos[0].direccion, 's.whatsapp.net');
+  chat.escribio(ADMIN_LID);
+  await chat.mandar(rechaza([ADMIN_TEL], no));
+  assert.deepEqual(probados.splice(0), [ADMIN_LID]);
+  // Si no contestó, pudo haber salido: no se manda por la otra
+  await assert.rejects(chat.mandar(rechaza([ADMIN_LID], new Error('sendMessage: no respondió en 30s'))), /no respondió/);
+  assert.deepEqual(probados.splice(0), [ADMIN_LID]);
+  await assert.rejects(chat.mandar(rechaza([ADMIN_LID, ADMIN_TEL], no)), /bad-request/);
 });

@@ -22,6 +22,9 @@ import {
 const DIA = 86400;
 const HORA = 3600;
 const SIN_AGENDAR = /^\+?[\d\s()-]+$/; // el exportado pone el número de quien no está en la agenda
+// De un exportado de años alcanza con el final: tres meses de un grupo muy hablado no llegan a 6 MB, y
+// abrirlo entero puede pasarse de la memoria que PM2 le deja al bridge
+const ULTIMA_PARTE = 8_000_000;
 const LECTURA = { ...AJUSTES, maxTokens: 650 };
 const ESCRITURA = { ...AJUSTES, extra: { ...AJUSTES.extra, temperature: 0.8 }, maxTokens: 350 };
 const miles = (n) => String(n).replace(/\B(?=(\d{3})+$)/g, '.');
@@ -460,7 +463,7 @@ export function crearAwards(op) {
   async function recibirExportado(buffer) {
     const actual = fechaISO(ahora()).slice(0, 7);
     const desdeMes = mesAnterior(mesAnterior(actual));
-    const { filas, avisos } = parsearExportado(textoDelArchivo(buffer), undefined, { desdeMes });
+    const { filas, avisos } = parsearExportado(textoDelArchivo(buffer).slice(-ULTIMA_PARTE), undefined, { desdeMes });
     if (!filas.length) return alDueño('En ese archivo no encontré mensajes recientes. Tiene que ser el que da *Exportar chat → Sin archivos*, hecho ahora.');
     const primero = Math.max(mesDe(desdeMes).desde, memoria.primerMensajeVivo(grupo) ?? 0);
     const recientes = filas.filter((f) => f.ts >= primero - 60);
@@ -509,6 +512,8 @@ export function crearAwards(op) {
     return r;
   };
 
+  const avisarEspera = () => alDueño('Te leí. Termino algo que estaba haciendo y sigo con esto.').catch(() => {});
+
   return {
     /** Lo llama index.js cada minuto y medio */
     async revisar() {
@@ -520,6 +525,12 @@ export function crearAwards(op) {
     pedido(texto) {
       const p = leerPedido(texto, { hayBorrador: !!ultimoBorrador() });
       if (!p) return false;
+      // Cómo vienen se contesta al toque; lo demás espera su turno, y si hay algo antes, se avisa
+      if (p.tipo === 'estado') {
+        (async () => alDueño(estadoATexto()))().catch((err) => logger.error({ motivo: err.message }, '🏆 Awards: no se pudo contestar cómo vienen'));
+        return true;
+      }
+      if (enCola) avisarEspera();
       enTurno(() => atender(p)).catch((err) => {
         logger.error({ motivo: err.message, pedido: p.tipo }, '🏆 Awards: falló un pedido');
         alDueño(`No pude: ${err.message}. Probá de nuevo en un rato.`).catch(() => {});
@@ -527,6 +538,7 @@ export function crearAwards(op) {
       return true;
     },
     exportado(bajar) {
+      if (enCola) avisarEspera();
       return enTurno(async () => recibirExportado(await bajar())).catch((err) => {
         logger.warn({ motivo: err.message }, '🏆 Awards: no se pudo leer el chat exportado');
         return alDueño(`No pude leer ese archivo: ${err.message}.`).catch(() => {});
