@@ -607,3 +607,10 @@ no une dos cosas que pasaron en días distintos, y ahí está la gracia de los A
 Solución: que los pueda escribir otro. El dueño le manda a CaDI el mensaje entero por privado, ella
 busca a quién corresponde cada `@nombre`, avisa cuáles no conoce y lo publica con su permiso. El
 borrador propio queda para comparar.
+
+**El dueño le dice a cada uno de otra forma**
+Problema: los Awards escritos a mano nombran a la gente por el apodo, y en WhatsApp cada uno se pone el
+nombre que quiere, y lo cambia. CaDI no sabía a quién etiquetar.
+Solución: el mes que ya salió tiene las etiquetas reales (`@número`) y el texto del dueño tiene los apodos.
+Comparando renglón por renglón (`apodosDe`, en `awards.js`) sale quién es quién. Para el resto, CaDI pasa
+una lista numerada y el dueño contesta una vez.

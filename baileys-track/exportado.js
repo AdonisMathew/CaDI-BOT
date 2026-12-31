@@ -222,7 +222,9 @@ export function compararConLaMemoria(exportadas, guardadas) {
   }
   const personas = new Map();
   for (const [autor, v] of votos) {
-    const [mejor, segundo] = [...v.values()].sort((a, b) => b.n - a.n);
+    // Lo importado de antes no tiene jid: si a la misma persona también se la vio en vivo, vale esa
+    const enVivo = [...v.values()].filter((x) => x.g.jid || x.g.esBot);
+    const [mejor, segundo] = (enVivo.length ? enVivo : [...v.values()]).sort((a, b) => b.n - a.n);
     if (!segundo || mejor.n >= segundo.n * 2) personas.set(autor, { autor: mejor.g.autor, jid: mejor.g.jid || null, esBot: !!mejor.g.esBot });
   }
 

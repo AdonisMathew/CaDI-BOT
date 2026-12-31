@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localASeg } from '../memoria.js';
 import {
-  armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, escribirPremio, etiquetar, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros,
+  apodosDe, armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, escribirPremio, etiquetar, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros,
   material, mesDe, nombresVisibles, premiosFijos, promptPremio, racha, repartir, textoDeRacha, tramosDelDia, ubicarCita,
 } from '../awards.js';
 import { EDICIONES } from './charla-inventada.js';
@@ -270,4 +270,14 @@ test('etiqueta por el nombre corto o el entero, sin fijarse en tildes ni mayúsc
   assert.equal(r.texto, '@Eli Gómez ganó. @Eli perdió. @Caín y @Beto: hola. mail@Eli');
   assert.deepEqual([r.si.length, r.no], [2, ['Beto']]);
   assert.deepEqual(r.etiquetas, { 'Eli Gómez': '1@lid', Eli: '1@lid', 'Caín': '2@lid' });
+});
+
+test('aprende cómo le dice el dueño a cada uno, comparando con lo que ya salió', () => {
+  const publicado = '🏆 *CADI AWARDS*\n@111111111\nGanó.\n@222222222 & @333333333\n@111111111: *"Dea"* x5. Escolta: Eli (3).\n_"hola @444444444 (sí)"_\n@555555555 cambió';
+  const escrito = '🏆 *CADI AWARDS*\n@Vale\nGanó.\n@Beto Pérez & @Caín\n@Vale: *"Dea"* x5. Escolta: Eli (3).\n_"hola @Dani (sí)"_\n@Eli no cambió';
+  // "@Eli no cambió" no es una persona que se llame "Eli no"
+  assert.deepEqual([...apodosDe(publicado, escrito)], [['111111111', 'Vale'], ['222222222', 'Beto Pérez'], ['333333333', 'Caín'], ['444444444', 'Dani']]);
+  assert.deepEqual([...apodosDe('@111111111\nuno\n@222222222\ndos', '@Vale\nuno\n@Beto\ndos')], [['111111111', 'Vale'], ['222222222', 'Beto']]);
+  // Si después cambió un renglón, el que sigue ya no se sabe de quién es
+  assert.deepEqual([...apodosDe('uno dos\n@111111111', 'uno tres\n@Vale')], []);
 });

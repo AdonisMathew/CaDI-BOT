@@ -15,6 +15,7 @@ import { ahoraSeg, fechaHoraCorta, fechaISO, horaCorta, normalizar } from './mem
 import { AJUSTES } from './resumen.js';
 import { compararConLaMemoria, movimientoDe, parsearExportado, textoDelArchivo } from './exportado.js';
 import {
+  apodosDe,
   contar, diaSocial, escribirPremio, ejemplosDe, etiquetar, leerEdicion, leerMomentos, leerPedido, mesAnterior, mesDe, mesDelTitulo,
   nombresVisibles, promptLectura, redactar, textoDelMensaje, TITULO, tramosDelDia,
 } from './awards.js';
@@ -40,6 +41,8 @@ export function crearAwards(op) {
   const conectado = op.conectado ?? (() => true);
   const ocupado = op.ocupado ?? (() => false);
   const ahora = op.ahora ?? ahoraSeg;
+  const caras = op.caras ?? ((jid) => [jid]); // el número y el LID de una misma persona
+  const jidDeNumero = op.jidDeNumero ?? (() => null);
   const tope = { pedidos: 30, tokens: 90000, ...op.tope };
   const minimo = op.minimo ?? 200; // con menos mensajes que esto no hay mes que premiar
   fs.mkdirSync(carpeta, { recursive: true });
@@ -60,7 +63,8 @@ export function crearAwards(op) {
     fs.writeFileSync(`${ruta}.tmp`, JSON.stringify(datos, null, 1));
     fs.renameSync(`${ruta}.tmp`, ruta);
   };
-  const estado = leerArchivo('estado.json', { registroDesde: null, ultimaConexion: null, gasto: {}, agenda: {} });
+  const estado = leerArchivo('estado.json', { registroDesde: null, ultimaConexion: null, gasto: {}, agenda: {}, apodos: {} });
+  estado.apodos ??= {}; // nombre que usa el dueño -> jid
   estado.registroDesde ??= ahora();
   const guardarEstado = () => guardarArchivo('estado.json', estado);
   const meses = new Map();
@@ -364,26 +368,65 @@ export function crearAwards(op) {
     if (![actual, mesAnterior(actual)].includes(cual)) return alDueño(`Esos son los Awards de ${mesDe(cual).nombre}. Solo puedo mandar los de este mes o los del mes pasado.`);
     const e = mesGuardado(cual);
     if (!ensayo && yaSalieron(cual)) return alDueño(`Los Awards de ${mesDe(cual).nombre} ya están en el grupo.`);
-    const { etiquetas, texto: listo, si, no } = etiquetar(texto, conocidos());
+    const gente = conocidos();
+    const { etiquetas, texto: listo, si, no } = etiquetar(texto, gente.porNombre);
     e.borrador = { premios: [], fuera: [], ...e.borrador, texto: listo, etiquetas, editado: true, prueba: false, puesto: ahora() };
     guardarMes(cual);
+    const nombrados = new Set(Object.values(etiquetas).map(persona));
+    const otros = no.length ? gente.personas.filter((p) => !nombrados.has(p.persona)).slice(0, 40) : [];
+    estado.opciones = otros.map((p) => p.jid);
+    guardarEstado();
     return alDueño([
       `Uso tu versión de los Awards de ${mesDe(cual).nombre}. Cuando quieras: *mandá los awards*${ensayo ? ', y van al grupo de prueba' : ''}.`,
-      si.length && `Voy a etiquetar a ${si.join(', ')}.`,
-      no.length && `No sé quién es ${no.map((n) => `@${n}`).join(', ')}, así que ahí queda el nombre escrito. Si lo cambiás por como figura en el grupo, mandámelo de nuevo.`,
+      si.length && `Voy a etiquetar a ${si.join(', ')}${ensayo ? ' (en el grupo de prueba, solo a quienes estén ahí)' : ''}.`,
+      no.length && `No sé quién es ${no.map((n) => `@${n}`).join(', ')}: si lo dejás así, queda el nombre escrito.`,
+      otros.length && `Decime quién es cada uno y lo recuerdo para siempre, por ejemplo *awards ${no[0]} es 1*:\n${otros.map((p, i) => `${i + 1}. ${p.nombre}`).join('\n')}`,
     ].filter(Boolean).join('\n\n'));
   }
 
-  // Cómo se puede nombrar a cada uno -> su jid: el nombre corto y el entero de la agenda
+  const persona = (jid) => [...caras(jid)].sort()[0];
+
+  // A quién se puede etiquetar. porNombre: cada forma de nombrarlo -> su jid (el nombre corto, el
+  // entero de la agenda y cómo le dice el dueño); personas: una vez cada una, de más a menos mensajes
   function conocidos() {
-    const salida = {};
+    const porNombre = {};
+    const personas = new Map();
+    const porNumero = new Map();
     for (const f of filasEntre(ahora() - 150 * DIA, ahora() + 60).filas) {
-      if (!f.jid) continue;
-      salida[f.nombre] = f.jid;
+      if (!f.jid || f.esBot) continue;
       const entero = nombreDe(f).normalize('NFKC').replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
-      if (entero) salida[entero] ??= f.jid;
+      porNombre[f.nombre] = f.jid;
+      if (entero) porNombre[entero] ??= f.jid;
+      porNumero.set(numeroDe(f.jid), f.jid);
+      const p = personas.get(persona(f.jid)) ?? { persona: persona(f.jid), n: 0 };
+      personas.set(p.persona, { ...p, jid: f.jid, nombre: entero || f.nombre, n: p.n + 1 });
     }
-    return salida;
+    // Lo que se aprende de un mes que él escribió y después salió con las etiquetas puestas
+    const publicados = memoria.edicionesDe(grupo, TITULO);
+    for (const clave of fs.readdirSync(carpeta).map((a) => /^(\d{4}-\d{2})\.json$/.exec(a)?.[1]).filter(Boolean)) {
+      const suyo = mesGuardado(clave).borrador;
+      if (!suyo?.editado) continue;
+      for (const f of publicados.filter((x) => mesDelTitulo(x.texto) === clave)) {
+        for (const [numero, nombre] of apodosDe(f.texto, suyo.texto)) {
+          const jid = porNumero.get(numero) ?? jidDeNumero(numero);
+          if (jid && estado.apodos[nombre] !== jid) { estado.apodos[nombre] = jid; guardarEstado(); }
+        }
+      }
+    }
+    Object.assign(porNombre, estado.apodos);
+    return { porNombre, personas: [...personas.values()].sort((a, b) => b.n - a.n) };
+  }
+
+  /** "awards Vale es 3" (el número de la lista) o "awards Vale es Valentina" */
+  function anotarApodo({ nombre, quien }, clave) {
+    const gente = conocidos();
+    const jid = /^\d{1,2}$/.test(quien) ? estado.opciones?.[Number(quien) - 1] : Object.values(etiquetar(`@${quien}`, gente.porNombre).etiquetas)[0];
+    if (!jid) return alDueño(`No encuentro a "${quien}" en el grupo. Mandame los Awards de nuevo y te paso la lista numerada.`);
+    estado.apodos[nombre] = jid;
+    guardarEstado();
+    const b = clave && mesGuardado(clave).borrador;
+    if (b?.editado && (ensayo || !yaSalieron(clave))) return usarElSuyo(b.texto, clave);
+    return alDueño(`Anotado: @${nombre} es ${gente.personas.find((p) => p.persona === persona(jid))?.nombre ?? quien}.`);
   }
 
   const RAIZ = (t) => (normalizar(t).match(/[a-z0-9]+/g) || []).filter((p) => p.length >= 4).map((p) => p.slice(0, 5));
@@ -454,6 +497,8 @@ export function crearAwards(op) {
         return publicar(clave);
       case 'texto':
         return usarElSuyo(p.texto, clave);
+      case 'apodo':
+        return anotarApodo(p, clave);
       case 'sacar': {
         if (e.borrador.editado) return alDueño('Ese borrador lo corregiste vos: sacá el premio del texto y mandámelo de nuevo.');
         const quedan = e.borrador.premios.filter((_, i) => !p.numeros.includes(i + 1));

@@ -903,6 +903,8 @@ const awards =
           await mandarAlDueño(texto, 'awards');
         },
         alGrupo: mandarAwards,
+        caras: (jid) => identidades.expandir(jid),
+        jidDeNumero: (n) => knownJids.get(n) ?? null,
         conectado: () => conectado,
         ocupado: () => resumenesEnCurso > 0,
         hayExcluidos: MEMORIA_EXCLUIR.size > 0,

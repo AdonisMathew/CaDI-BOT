@@ -342,6 +342,10 @@ premiado etiquetado. No hay que importar nada en n8n: usa el workflow de los res
 **Si los escribís vos** (o con otro modelo): mandáselos enteros por privado, empezando por el título
 `CADI AWARDS — DICIEMBRE 2026`, con cada persona como `@Nombre`. Después, *mandá los awards*.
 
+CaDI reconoce a cada uno por el nombre de WhatsApp, el de tu agenda o el apodo que usaste en un mes que ya
+salió con etiquetas. Si no conoce a alguien, te pasa una lista numerada: contestale `awards Vale es 3` y
+no se lo olvida.
+
 **Lo que le podés contestar por privado:**
 
 | Mensaje | Qué hace |
@@ -352,6 +356,7 @@ premiado etiquetado. No hay que importar nada en n8n: usa el workflow de los res
 | `awards sin 3` (o `sin 3 y 5`) | Saca esos premios |
 | `awards sumá la fiesta del 31/10` | Busca eso en la charla del mes y escribe un premio |
 | `awards de nuevo` | Los escribe otra vez |
+| `awards Vale es 3` (o `es Valentina`) | Aprende a quién le decís `@Vale` |
 | `awards con lo que hay` | No espera el chat exportado |
 | los Awards enteros, escritos o corregidos por vos | Usa ese texto tal cual, aunque no haya borrador, y te dice a quién va a poder etiquetar |
 
