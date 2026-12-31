@@ -872,9 +872,14 @@ async function mandarAwards(jid, texto, etiquetas = {}) {
   // "@Ana" -> etiqueta real, como cuando se la elige de la lista. Quien no está en ese grupo (el de
   // prueba, o porque se fue) queda con el nombre escrito
   const integrantes = jid.endsWith('@g.us') ? (await obtenerGrupo(jid)).participants.map((p) => normalizeJid(p.id)) : [];
-  const esta = ([, quien]) => identidades.expandir(quien).some((id) => integrantes.includes(id));
-  for (const [nombre, quien] of Object.entries(etiquetas).filter(esta).sort((a, b) => b[0].length - a[0].length)) {
-    text = text.replace(new RegExp(`@${escaparRegex(nombre)}(?![\\p{L}\\p{N}])`, 'gu'), () => {
+  const esta = (quien) => identidades.expandir(quien).some((id) => integrantes.includes(id));
+  const afuera = new Set();
+  for (const [nombre, quien] of Object.entries(etiquetas).sort((a, b) => b[0].length - a[0].length)) {
+    text = text.replace(new RegExp(`@${escaparRegex(nombre)}(?![\\p{L}\\p{N}])`, 'gu'), (todo) => {
+      if (!esta(quien)) {
+        afuera.add(nombre);
+        return todo;
+      }
       mentions.add(quien);
       return `@${jidToNumber(quien)}`;
     });
@@ -882,6 +887,7 @@ async function mandarAwards(jid, texto, etiquetas = {}) {
   const result = await conTimeout(sock.sendMessage(jid, mentions.size ? { text, mentions: [...mentions] } : { text }), 30000, 'sendMessage (awards)');
   recordarEnviado(result);
   guardarDeCaDI(jid, result, text);
+  return { afuera: [...afuera] };
 }
 
 const awards =
@@ -897,6 +903,8 @@ const awards =
           await mandarAlDueño(texto, 'awards');
         },
         alGrupo: mandarAwards,
+        caras: (jid) => identidades.expandir(jid),
+        jidDeNumero: (n) => knownJids.get(n) ?? null,
         conectado: () => conectado,
         ocupado: () => resumenesEnCurso > 0,
         hayExcluidos: MEMORIA_EXCLUIR.size > 0,

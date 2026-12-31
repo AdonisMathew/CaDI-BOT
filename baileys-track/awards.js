@@ -439,6 +439,34 @@ export function etiquetar(texto, quienes) {
   return { texto: listo, etiquetas, si: [...si.values()], no: [...no] };
 }
 
+/**
+ * Cómo le dice el dueño a cada uno, comparando los Awards que ya salieron con el texto que escribió:
+ * donde uno dice "@5493810000001" el otro dice "@Vale". Devuelve Map(número -> nombre).
+ */
+export function apodosDe(publicado, escrito) {
+  const salida = new Map();
+  const renglones = (t) => String(t).split('\n').map((l) => l.trim()).filter(Boolean);
+  const literal = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  // Un nombre de varias palabras solo se distingue si después no sigue otra palabra
+  const nombre = (sigue) => (/^\s*[\p{L}\p{N}]/u.test(sigue) ? '([\\p{L}\\p{N}]+)' : '([\\p{L}\\p{N}][\\p{L}\\p{N} ]{0,39}?)');
+  const suyos = renglones(escrito);
+  let siguiente = 0;
+  let pegado = true; // el renglón anterior también coincidió
+  for (const linea of renglones(publicado)) {
+    const partes = linea.split(/@(\d{6,})/);
+    const re = new RegExp(`^${partes.map((p, i) => (i % 2 ? `@${nombre(partes[i + 1])}` : literal(p))).join('')}$`, 'u');
+    // "@Vale" solo en su renglón es igual a cualquier otro: vale si está en el mismo lugar
+    const comun = palabras(partes.filter((_, i) => i % 2 === 0).join(' ')).length < 2;
+    const cual = comun ? (pegado && re.test(suyos[siguiente] ?? '') ? siguiente : -1) : suyos.findIndex((l, i) => i >= siguiente && re.test(l));
+    pegado = cual >= 0;
+    if (!pegado) continue;
+    siguiente = cual + 1;
+    const m = re.exec(suyos[cual]);
+    partes.filter((_, i) => i % 2).forEach((n, i) => { if (!/^\d+$/.test(m[i + 1])) salida.set(n, m[i + 1].trim()); });
+  }
+  return salida;
+}
+
 /** Cuántas ediciones seguidas hasta la anterior ganó esa persona ese premio */
 export function racha(ediciones, titulo, persona) {
   let n = 0;
@@ -970,6 +998,9 @@ export function leerPedido(texto, { hayBorrador = false } = {}) {
   if (/\bawards? de nuevo$|^rehace(?:me)?(?: los)?(?: cadi)? awards?$/.test(t)) return { tipo: 'rehacer' };
   const sin = /\bawards? sin (?:el |la |los |las )?((?:\d+(?:, ?| y | )?)+)$/.exec(t);
   if (sin) return { tipo: 'sacar', numeros: sin[1].match(/\d+/g).map(Number) };
+  // "awards Vale es 3": cómo le dice a alguien que CaDI conoce con otro nombre
+  const apodo = /\bawards?[ ,:]+@?([\p{L}\p{N}][\p{L}\p{N} ]{0,29}?)\s+es\s+@?(.{1,60})$/iu.exec(crudo.replace(/[.!\s]+$/, ''));
+  if (apodo) return { tipo: 'apodo', nombre: apodo[1], quien: apodo[2].trim() };
   const con = /\bawards?[ ,:]+(?:suma|sumale|agrega|agregale|pone|ponele)[ :,]+(.+)$/.exec(t);
   if (con) return { tipo: 'sumar', que: con[1].trim() };
   if (/^(?:como (?:van|vienen) )?(?:los )?(?:cadi )?awards?$/.test(t)) return { tipo: 'estado' };

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { abrirMemoria, localASeg } from '../memoria.js';
 import { crearAwards } from '../awards-mes.js';
-import { charlaInventada, EDICIONES, GRUPO } from './charla-inventada.js';
+import { charlaInventada, EDICIONES, GRUPO, JIDS } from './charla-inventada.js';
 import { crearModeloSimulado } from './modelo-simulado.js';
 
 const ENSAYO = '120000000000000010@g.us';
@@ -102,7 +102,7 @@ test('publica los que escribió él aunque no haya borrador, y dice a quién eti
   await e.decir(suyo);
   assert.match(e.privados.at(-1), /Uso tu versión de los Awards de diciembre/);
   assert.match(e.privados.at(-1), /etiquetar a Ana, Dani\./);
-  assert.match(e.privados.at(-1), /No sé quién es @Zoe,/);
+  assert.match(e.privados.at(-1), /No sé quién es @Zoe:/);
   assert.equal(e.grupo.length, 0);
   await e.decir('mandá los awards');
   assert.equal(e.grupo[0].jid, GRUPO);
@@ -127,6 +127,24 @@ test('en ensayo se puede probar con los del mes pasado, y no tapan al ensayo de 
   assert.match(e.grupo.at(-1).texto, /DICIEMBRE/);
   assert.ok(e.grupo.every((g) => g.jid === ENSAYO));
 }, { ensayo: ENSAYO }));
+
+test('los del mes pasado, que ya están en el grupo, no salen otra vez al apagar el ensayo', conCierre(async (e) => {
+  e.ahora = en(12, 30, 22);
+  e.memoria.guardarMensaje({ waId: 'nov', chat: GRUPO, autor: 'Dani', texto: EDICIONES[1], ts: en(12, 1, 20) });
+  const dir = path.join(e.dir, 'awards', '2026-11.json');
+  fs.writeFileSync(dir, JSON.stringify({ borrador: { premios: [], fuera: [], texto: EDICIONES[1], etiquetas: {}, editado: true, prueba: false, puesto: e.ahora } }));
+  e.reiniciar();
+  await e.decir('mandá los awards');
+  assert.equal(e.grupo.length, 0);
+  assert.match(e.privados.at(-1), /noviembre ya salieron/);
+}));
+
+test('avisa a quiénes no pudo etiquetar', conCierre(async (e) => {
+  await e.prendida(en(12, 20));
+  await e.decir(EDICIONES[1]);
+  await e.decir('mandá los awards');
+  assert.match(e.privados.at(-1), /sin etiquetar, porque no están en ese grupo: Ana, Fede\./);
+}, { ensayo: ENSAYO, alGrupo: async () => ({ afuera: ['Ana', 'Fede'] }) }));
 
 test('en ensayo va al grupo de prueba y no cuenta como publicado', conCierre(async (e) => {
   await e.prendida(en(12, 20));
@@ -262,3 +280,37 @@ test('aunque esté leyendo, "awards" se contesta al toque y lo demás avisa que 
     assert.match(e.privados[2], /Todavía leí poco/);
   } finally { e.cerrar(); }
 });
+
+// Los apodos que usa el dueño no son los nombres que se ponen en WhatsApp
+const NOV = (ana, beto) => `🏆 *CADI AWARDS — NOVIEMBRE 2026* 🏆\n\n🧉 *Mate*\n@${ana}\n${'Tomó mate todo el mes. '.repeat(30)}\n\n🏃 *Tarde*\n@${beto}\nNo llegó nunca.\n\n📦 *Caja*\nNadie.`;
+const numero = (nombre) => JIDS[nombre].split('@')[0];
+
+test('reconoce los apodos con un mes que él escribió y mandó a mano, y no los olvida', conCierre(async (e) => {
+  e.ahora = en(12, 30, 22);
+  e.memoria.guardarMensaje({ waId: 'nov', chat: GRUPO, autor: 'Dani', texto: NOV(numero('Ana'), numero('Beto')), ts: en(12, 1, 21) });
+  await e.decir(NOV('Vale', 'El Puntual'));
+  await e.decir(NOV('Vale', 'El Puntual'));
+  assert.match(e.privados.at(-1), /etiquetar a Vale, El Puntual/);
+  assert.doesNotMatch(e.privados.at(-1), /No sé quién/);
+  e.reiniciar();
+  e.ahora = localASeg(2027, 1, 1, 9);
+  await e.decir(NOV('Vale', 'El Puntual').replace('NOVIEMBRE', 'DICIEMBRE'));
+  assert.match(e.privados.at(-1), /etiquetar a Vale, El Puntual/);
+}, { ensayo: ENSAYO }));
+
+test('si no conoce a alguien, pasa la lista y aprende quién es', conCierre(async (e) => {
+  e.ahora = en(12, 31, 22);
+  await e.decir(NOV('Vale', 'Beto').replace('NOVIEMBRE', 'DICIEMBRE'));
+  const aviso = e.privados.at(-1);
+  assert.match(aviso, /No sé quién es @Vale:/);
+  const n = /^(\d+)\. Ana$/m.exec(aviso)[1];
+  assert.doesNotMatch(aviso, /^\d+\. Beto$/m);
+  await e.decir(`awards Vale es ${n}`);
+  assert.match(e.privados.at(-1), /etiquetar a Vale, Beto\./);
+  await e.decir('mandá los awards');
+  assert.equal(e.grupo[0].etiquetas.Vale, JIDS.Ana);
+  await e.decir('awards la jefa es Ana');
+  assert.match(e.privados.at(-1), /Anotado: @la jefa es Ana/);
+  await e.decir('awards Pepe es Marciano');
+  assert.match(e.privados.at(-1), /No encuentro a "Marciano"/);
+}));
