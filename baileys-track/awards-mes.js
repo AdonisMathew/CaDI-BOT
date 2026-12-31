@@ -338,20 +338,23 @@ export function crearAwards(op) {
     const e = mesGuardado(clave);
     const b = e.borrador;
     if (!ensayo && b.prueba) return alDueño('Ese es un ensayo: el mes todavía no terminó. Al grupo mando solo el definitivo.');
-    if (!ensayo && e.publicado) return alDueño(`Los Awards de ${mesDe(clave).nombre} ya salieron el ${fechaHoraCorta(e.publicado)}.`);
+    // También si los mandó él: después de probar con los del mes pasado, ese texto sigue siendo el último
+    if (!ensayo && yaSalieron(clave)) return alDueño(`Los Awards de ${mesDe(clave).nombre} ya salieron${e.publicado ? ` el ${fechaHoraCorta(e.publicado)}` : ''}, así que no los mandé de nuevo. Si querés mandar otros, pegámelos enteros por acá.`);
     if (!ensayo) {
       // Se anota antes de mandar: si WhatsApp tarda en confirmar, no salen dos veces
       e.publicado = ahora();
       guardarMes(clave);
     }
+    let afuera = [];
     try {
-      await alGrupo(ensayo || grupo, b.texto, b.etiquetas);
+      afuera = (await alGrupo(ensayo || grupo, b.texto, b.etiquetas))?.afuera ?? [];
     } catch (err) {
       e.publicado = null;
       guardarMes(clave);
       return alDueño(`No me confirmaron el envío (${err.message}). Fijate en el grupo si salieron; si no, decime otra vez *mandá los awards*.`);
     }
-    return alDueño(ensayo ? '🏆 Listo, los mandé al grupo de prueba.' : '🏆 Listo, ya están en el grupo.');
+    const sinEtiqueta = afuera.length ? ` Quedaron sin etiquetar, porque no están en ese grupo: ${afuera.join(', ')}.` : '';
+    return alDueño(`🏆 Listo, ${ensayo ? 'los mandé al grupo de prueba' : 'ya están en el grupo'}.${sinEtiqueta}`);
   }
 
   /** El mensaje que escribió él, haya o no un borrador: va tal cual, con las etiquetas que se puedan */

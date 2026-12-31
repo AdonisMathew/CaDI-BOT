@@ -128,6 +128,24 @@ test('en ensayo se puede probar con los del mes pasado, y no tapan al ensayo de 
   assert.ok(e.grupo.every((g) => g.jid === ENSAYO));
 }, { ensayo: ENSAYO }));
 
+test('los del mes pasado, que ya están en el grupo, no salen otra vez al apagar el ensayo', conCierre(async (e) => {
+  e.ahora = en(12, 30, 22);
+  e.memoria.guardarMensaje({ waId: 'nov', chat: GRUPO, autor: 'Dani', texto: EDICIONES[1], ts: en(12, 1, 20) });
+  const dir = path.join(e.dir, 'awards', '2026-11.json');
+  fs.writeFileSync(dir, JSON.stringify({ borrador: { premios: [], fuera: [], texto: EDICIONES[1], etiquetas: {}, editado: true, prueba: false, puesto: e.ahora } }));
+  e.reiniciar();
+  await e.decir('mandá los awards');
+  assert.equal(e.grupo.length, 0);
+  assert.match(e.privados.at(-1), /noviembre ya salieron/);
+}));
+
+test('avisa a quiénes no pudo etiquetar', conCierre(async (e) => {
+  await e.prendida(en(12, 20));
+  await e.decir(EDICIONES[1]);
+  await e.decir('mandá los awards');
+  assert.match(e.privados.at(-1), /sin etiquetar, porque no están en ese grupo: Ana, Fede\./);
+}, { ensayo: ENSAYO, alGrupo: async () => ({ afuera: ['Ana', 'Fede'] }) }));
+
 test('en ensayo va al grupo de prueba y no cuenta como publicado', conCierre(async (e) => {
   await e.prendida(en(12, 20));
   await e.decir('awards de prueba');
