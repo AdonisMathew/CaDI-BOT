@@ -358,7 +358,7 @@ no se lo olvida.
 | `awards de nuevo` | Los escribe otra vez |
 | `awards Vale es 3` (o `es Valentina`) | Aprende a quién le decís `@Vale` |
 | `awards con lo que hay` | No espera el chat exportado |
-| los Awards enteros, escritos o corregidos por vos | Usa ese texto tal cual, aunque no haya borrador, y te dice a quién va a poder etiquetar |
+| los Awards enteros, escritos o corregidos por vos | Usa ese texto tal cual, aunque no haya borrador, y te dice a quién va a poder etiquetar. Sirve también copiado de un mensaje de WhatsApp. Un `@all` solo en su renglón le avisa a todo el grupo |
 
 **El mes completo.** CaDI no ve lo que se escribe con la compu apagada: al volver, WhatsApp le manda
 los mensajes atrasados, pero no hay forma de saber si son todos. Por eso anota cuándo estuvo

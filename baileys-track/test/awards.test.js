@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localASeg } from '../memoria.js';
 import {
-  apodosDe, armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, escribirPremio, etiquetar, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros,
+  apodosDe, armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, escribirPremio, etiquetar, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros, llamaATodos,
   material, mesDe, nombresVisibles, premiosFijos, promptPremio, racha, repartir, textoDeRacha, tramosDelDia, ubicarCita,
 } from '../awards.js';
 import { EDICIONES } from './charla-inventada.js';
@@ -280,4 +280,20 @@ test('aprende cómo le dice el dueño a cada uno, comparando con lo que ya sali�
   assert.deepEqual([...apodosDe('@111111111\nuno\n@222222222\ndos', '@Vale\nuno\n@Beto\ndos')], [['111111111', 'Vale'], ['222222222', 'Beto']]);
   // Si después cambió un renglón, el que sigue ya no se sabe de quién es
   assert.deepEqual([...apodosDe('uno dos\n@111111111', 'uno tres\n@Vale')], []);
+});
+
+test('las etiquetas copiadas de WhatsApp, con sus marcas invisibles, también valen', () => {
+  const quienes = { Ana: '1@lid', 'Ana Paz': '1@lid', Beto: '2@lid', 'Beto Ruiz': '3@lid' };
+  const c = (n) => `@\u2068${n}\u2069`;
+  const r = etiquetar(`\u200E${c('Ana Paz 🌙')}\n${c('Beto Ruiz')} & ${c('~ Zoe Vera')}: ganó.\n@beto dijo`, quienes);
+  assert.equal(r.texto, '@Ana Paz\n@Beto Ruiz & @~ Zoe Vera: ganó.\n@Beto dijo');
+  assert.deepEqual(r.etiquetas, { 'Ana Paz': '1@lid', 'Beto Ruiz': '3@lid', Beto: '2@lid' });
+  assert.deepEqual(r.no, ['Zoe Vera']);
+  assert.deepEqual([...apodosDe('@111111111\nganó ayer', `${c('Eli')}\nganó ayer`)], [['111111111', 'Eli']]);
+});
+
+test('"@all" le avisa a todos solo si está suelto, no si es parte de una cita', () => {
+  assert.ok(llamaATodos('🏆 *CADI AWARDS*\n@all\n_"hola"_'));
+  assert.ok(llamaATodos('uno\n*@Todos* '));
+  assert.ok(!llamaATodos('10:30, Beto: _"@all"_.\nFue el @all número 18\n@Ana'));
 });
