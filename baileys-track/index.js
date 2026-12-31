@@ -61,7 +61,8 @@ import { charlaCompacta, enPartes, LIMITE_POR_MINUTO, MAXIMO_CHARLA, mensajeResu
 import { crearPedidos } from './modelo.js';
 import { crearTurnos } from './turnos.js';
 import { ajustesDeRespaldo, programarRespaldo } from './respaldo.js';
-import { llamaATodos } from './awards.js';
+import { comoAll, llamaATodos } from './awards.js';
+import { habilitarEtiquetaATodos } from './etiqueta-todos.js';
 import { crearAwards } from './awards-mes.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
 import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
@@ -550,6 +551,8 @@ function guardarDeCaDI(chat, result, texto) {
 
 // ---------- @todos ----------
 
+habilitarEtiquetaATodos(proto);
+
 // "@todos vengan" es un llamado; "¿funcionó el @todos?" no (ver todos.js)
 const esLlamadoATodos = crearDetectorDeTodos(PALABRAS_TODOS);
 const ultimoTodos = new Map(); // grupo -> cuándo se etiquetó a todos por última vez
@@ -885,8 +888,15 @@ async function mandarAwards(jid, texto, etiquetas = {}) {
       return `@${jidToNumber(quien)}`;
     });
   }
-  if (jid.endsWith('@g.us') && llamaATodos(texto)) for (const quien of await mencionesDeTodos(jid)) mentions.add(quien);
-  const result = await conTimeout(sock.sendMessage(jid, mentions.size ? { text, mentions: [...mentions] } : { text }), 30000, 'sendMessage (awards)');
+  // El "@all" va como la etiqueta de WhatsApp (en color) y además con la lista de integrantes: si algún
+  // teléfono no la reconoce, el aviso le llega igual
+  const aTodos = jid.endsWith('@g.us') && llamaATodos(texto);
+  if (aTodos) {
+    text = comoAll(text);
+    for (const quien of await mencionesDeTodos(jid)) mentions.add(quien);
+  }
+  const contenido = { text, ...(mentions.size && { mentions: [...mentions] }), ...(aTodos && { contextInfo: { nonJidMentions: 1 } }) };
+  const result = await conTimeout(sock.sendMessage(jid, contenido), 30000, 'sendMessage (awards)');
   recordarEnviado(result);
   guardarDeCaDI(jid, result, text);
   return { afuera: [...afuera] };

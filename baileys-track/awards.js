@@ -420,7 +420,10 @@ export function mesDelTitulo(texto) {
 const sinMarcas = (t) => String(t).replace(/[\u00AD\u061C\u200B\u200C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
 const PARA_TODOS = ['all', 'todos', 'todes', 'everyone'];
 /** ¿Llama a todo el grupo? Solo si "@all" está solo en su renglón: adentro de una cita, no */
-export const llamaATodos = (texto) => sinMarcas(texto).split('\n').some((l) => PARA_TODOS.includes(/^[*_\s]*@(\p{L}+)[*_\s]*$/u.exec(l)?.[1]?.toLowerCase()));
+const SOLO_TODOS = new RegExp(`^([*_\\s]*)@(?:${PARA_TODOS.join('|')})([*_\\s]*)$`, 'i');
+export const llamaATodos = (texto) => sinMarcas(texto).split('\n').some((l) => SOLO_TODOS.test(l));
+/** WhatsApp reconoce la palabra "@all" y la muestra en el idioma de cada teléfono ("@todos") */
+export const comoAll = (texto) => sinMarcas(texto).split('\n').map((l) => l.replace(SOLO_TODOS, '$1@all$2')).join('\n');
 
 /**
  * A quiénes se puede etiquetar en un texto escrito a mano. quienes: { nombre: jid }.

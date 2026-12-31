@@ -621,3 +621,10 @@ la pantalla se lee `@Ana`, pero WhatsApp copia `@`, una marca invisible (U+2068)
 Como después de la `@` no venía una letra, el código ni las veía. Las pruebas usaban textos escritos a mano.
 Solución (`etiquetar`, en `awards.js`): se leen esas marcas, que además dicen dónde termina el nombre, y se
 sacan del texto que se publica.
+
+**El `@all` en color no es una lista de menciones**
+Problema: CaDI mandaba "@all" con todos los integrantes en `mentions`, y la palabra salía en blanco, como texto.
+Solución (`etiqueta-todos.js`): WhatsApp la pinta y avisa a todos cuando el mensaje dice "@all" y lleva la marca
+`nonJidMentions` (campo 70 de `ContextInfo`). Baileys 6.7.23 no conoce ese campo y lo descarta, así que se le
+agrega. En Baileys 7 ya viene como `mentionAll`. La palabra tiene que ser "@all": cada teléfono la muestra en su
+idioma ("@todos").
