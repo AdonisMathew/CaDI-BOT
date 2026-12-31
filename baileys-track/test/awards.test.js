@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localASeg } from '../memoria.js';
 import {
-  apodosDe, armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, escribirPremio, etiquetar, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros, llamaATodos,
+  apodosDe, armarMemoria, armarPremio, buscarMuletilla, contar, diaSocial, ejemplosDe, escribirPremio, etiquetar, leerEdicion, leerMomentos, leerPedido, lineaDeNumeros, llamaATodos, comoAll,
   material, mesDe, nombresVisibles, premiosFijos, promptPremio, racha, repartir, textoDeRacha, tramosDelDia, ubicarCita,
 } from '../awards.js';
 import { EDICIONES } from './charla-inventada.js';
@@ -296,4 +296,8 @@ test('"@all" le avisa a todos solo si está suelto, no si es parte de una cita',
   assert.ok(llamaATodos('🏆 *CADI AWARDS*\n@all\n_"hola"_'));
   assert.ok(llamaATodos('uno\n*@Todos* '));
   assert.ok(!llamaATodos('10:30, Beto: _"@all"_.\nFue el @all número 18\n@Ana'));
+});
+
+test('"@todos" suelto se manda como "@all", que es la palabra que WhatsApp reconoce', () => {
+  assert.equal(comoAll('🏆 *CADI AWARDS*\n@todos \nBeto: _"@todos"_\n*@Todos*'), '🏆 *CADI AWARDS*\n@all \nBeto: _"@todos"_\n*@all*');
 });
