@@ -16,7 +16,7 @@ import { AJUSTES } from './resumen.js';
 import { compararConLaMemoria, movimientoDe, parsearExportado, textoDelArchivo } from './exportado.js';
 import {
   apodosDe,
-  contar, diaSocial, escribirPremio, ejemplosDe, etiquetar, leerEdicion, leerMomentos, leerPedido, mesAnterior, mesDe, mesDelTitulo,
+  contar, diaSocial, escribirPremio, ejemplosDe, etiquetar, leerEdicion, leerMomentos, leerPedido, llamaATodos, mesAnterior, mesDe, mesDelTitulo,
   nombresVisibles, promptLectura, redactar, textoDelMensaje, TITULO, tramosDelDia,
 } from './awards.js';
 
@@ -379,6 +379,7 @@ export function crearAwards(op) {
     return alDueño([
       `Uso tu versión de los Awards de ${mesDe(cual).nombre}. Cuando quieras: *mandá los awards*${ensayo ? ', y van al grupo de prueba' : ''}.`,
       si.length && `Voy a etiquetar a ${si.join(', ')}${ensayo ? ' (en el grupo de prueba, solo a quienes estén ahí)' : ''}.`,
+      llamaATodos(listo) && 'Con el @all le aviso a todo el grupo.',
       no.length && `No sé quién es ${no.map((n) => `@${n}`).join(', ')}: si lo dejás así, queda el nombre escrito.`,
       otros.length && `Decime quién es cada uno y lo recuerdo para siempre, por ejemplo *awards ${no[0]} es 1*:\n${otros.map((p, i) => `${i + 1}. ${p.nombre}`).join('\n')}`,
     ].filter(Boolean).join('\n\n'));

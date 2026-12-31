@@ -61,6 +61,7 @@ import { charlaCompacta, enPartes, LIMITE_POR_MINUTO, MAXIMO_CHARLA, mensajeResu
 import { crearPedidos } from './modelo.js';
 import { crearTurnos } from './turnos.js';
 import { ajustesDeRespaldo, programarRespaldo } from './respaldo.js';
+import { llamaATodos } from './awards.js';
 import { crearAwards } from './awards-mes.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
 import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
@@ -884,6 +885,7 @@ async function mandarAwards(jid, texto, etiquetas = {}) {
       return `@${jidToNumber(quien)}`;
     });
   }
+  if (jid.endsWith('@g.us') && llamaATodos(texto)) for (const quien of await mencionesDeTodos(jid)) mentions.add(quien);
   const result = await conTimeout(sock.sendMessage(jid, mentions.size ? { text, mentions: [...mentions] } : { text }), 30000, 'sendMessage (awards)');
   recordarEnviado(result);
   guardarDeCaDI(jid, result, text);

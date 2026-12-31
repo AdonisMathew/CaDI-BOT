@@ -614,3 +614,10 @@ nombre que quiere, y lo cambia. CaDI no sabía a quién etiquetar.
 Solución: el mes que ya salió tiene las etiquetas reales (`@número`) y el texto del dueño tiene los apodos.
 Comparando renglón por renglón (`apodosDe`, en `awards.js`) sale quién es quién. Para el resto, CaDI pasa
 una lista numerada y el dueño contesta una vez.
+
+**Las etiquetas copiadas de WhatsApp no son `@Nombre`**
+Problema: al pegarle a CaDI unos Awards copiados del grupo, etiquetó solo a dos y no avisó de los demás. En
+la pantalla se lee `@Ana`, pero WhatsApp copia `@`, una marca invisible (U+2068), el nombre y otra (U+2069).
+Como después de la `@` no venía una letra, el código ni las veía. Las pruebas usaban textos escritos a mano.
+Solución (`etiquetar`, en `awards.js`): se leen esas marcas, que además dicen dónde termina el nombre, y se
+sacan del texto que se publica.

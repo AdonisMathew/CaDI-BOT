@@ -417,6 +417,11 @@ export function mesDelTitulo(texto) {
   return m && `${m[2]}-${String(MESES.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}`;
 }
 
+const sinMarcas = (t) => String(t).replace(/[\u00AD\u061C\u200B\u200C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
+const PARA_TODOS = ['all', 'todos', 'todes', 'everyone'];
+/** ¿Llama a todo el grupo? Solo si "@all" está solo en su renglón: adentro de una cita, no */
+export const llamaATodos = (texto) => sinMarcas(texto).split('\n').some((l) => PARA_TODOS.includes(/^[*_\s]*@(\p{L}+)[*_\s]*$/u.exec(l)?.[1]?.toLowerCase()));
+
 /**
  * A quiénes se puede etiquetar en un texto escrito a mano. quienes: { nombre: jid }.
  * Devuelve { texto (con cada @nombre escrito como en la lista), etiquetas, si, no }.
@@ -426,17 +431,28 @@ export function etiquetar(texto, quienes) {
   const etiquetas = {};
   const si = new Map();
   const no = new Set();
-  const listo = texto.replace(/(?<![\p{L}\p{N}])@([\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,3})/gu, (todo, dicho) => {
+  // Al copiar un mensaje de WhatsApp, cada etiqueta viene como @⁨Nombre Entero⁩, entre dos marcas
+  // invisibles: ahí se sabe dónde termina el nombre
+  const copiadas = texto.replaceAll('\u2060', '').replace(/@\u2068([^\u2069\n]*)\u2069/g, (_, dicho) => {
+    const p = palabras(dicho);
+    if (!p.length || PARA_TODOS.includes(p[0]) || p[0] === 'cadi' || /^\d+$/.test(p[0])) return `@${dicho.trim()}`;
+    const quien = lista.find((q) => q.partes.join(' ') === p.join(' ')) || lista.find((q) => q.partes.every((x, i) => x === p[i]));
+    if (!quien) { no.add(dicho.replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim()); return `@\u2060${dicho.trim()}`; }
+    etiquetas[quien.nombre] = quien.jid;
+    si.set(quien.jid, quien.nombre);
+    return `@${quien.nombre}`;
+  });
+  const listo = sinMarcas(copiadas).replace(/(?<![\p{L}\p{N}])@([\p{L}\p{N}]+(?: [\p{L}\p{N}]+){0,3})/gu, (todo, dicho) => {
     const sueltas = dicho.split(' ');
     const p = sueltas.map(normalizar);
-    if (['all', 'todos', 'todes', 'everyone', 'cadi'].includes(p[0]) || /^\d+$/.test(p[0])) return todo;
+    if (PARA_TODOS.includes(p[0]) || p[0] === 'cadi' || /^\d+$/.test(p[0])) return todo;
     const quien = lista.find((q) => q.partes.every((x, i) => x === p[i]));
     if (!quien) { no.add(sueltas[0]); return todo; }
     etiquetas[quien.nombre] = quien.jid;
     si.set(quien.jid, quien.nombre);
     return `@${[quien.nombre, ...sueltas.slice(quien.partes.length)].join(' ')}`;
   });
-  return { texto: listo, etiquetas, si: [...si.values()], no: [...no] };
+  return { texto: listo.replaceAll('\u2060', ''), etiquetas, si: [...si.values()], no: [...no] };
 }
 
 /**
@@ -445,7 +461,7 @@ export function etiquetar(texto, quienes) {
  */
 export function apodosDe(publicado, escrito) {
   const salida = new Map();
-  const renglones = (t) => String(t).split('\n').map((l) => l.trim()).filter(Boolean);
+  const renglones = (t) => sinMarcas(t).split('\n').map((l) => l.trim()).filter(Boolean);
   const literal = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   // Un nombre de varias palabras solo se distingue si después no sigue otra palabra
   const nombre = (sigue) => (/^\s*[\p{L}\p{N}]/u.test(sigue) ? '([\\p{L}\\p{N}]+)' : '([\\p{L}\\p{N}][\\p{L}\\p{N} ]{0,39}?)');
