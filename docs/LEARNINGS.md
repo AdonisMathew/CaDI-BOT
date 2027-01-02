@@ -518,6 +518,11 @@ anterior: la nota ordena por "Actividades en ..." y ese título se perdía, y "e
 en una nota del sábado es el que ya pasó. Con pocos datos, además, el modelo completó
 "(hasta la noche)" y "(sin costo)". Ahora va la ciudad, cada día acepta solo notas de su
 semana, y el bridge saca esas aclaraciones si la nota no las dice.
+"CaDI planes para mañana" no lleva "qué" ni "hay", así que no buscaba y contestaba con lo
+anotado del grupo. Sumar la palabra "planes" a secas habría activado comentarios como
+"planes para mañana no tengo": vale si el mensaje entero es el pedido, o si abre con un
+verbo como "buscá". Además, la nota decía "contestá solo con esto" y tapaba los planes del
+grupo: ahora van los dos, separados, y la revisión de la respuesta no toca los del grupo.
 
 **Los resúmenes salían a medias y dando vueltas**
 Síntoma: el grupo decía que CaDI "se pierde lo general". Dos causas, las dos del pedido:
