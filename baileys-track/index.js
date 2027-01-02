@@ -67,7 +67,7 @@ import { crearAwards } from './awards-mes.js';
 import { hablaDeLaDescripcion, leerCumples } from './descripcion.js';
 import { juntarParrafos, mensajeAgenda, mensajeAviso, parrafosDeLugares, promptAgenda, promptAviso } from './agenda.js';
 import { buscarCine, buscarEstrenos, buscarNotas, PARA_HOY, PARA_PREGUNTAS } from './fuentes.js';
-import { notaDeEventos, pideEventos, revisarRespuesta } from './preguntas.js';
+import { notaDeEventos, notaSinAgendas, pideEventos, revisarRespuesta } from './preguntas.js';
 import { buscarIntegrante, mensajeCumple, paraEnsayar, promptCumple, queToca } from './intervenciones.js';
 
 // =====================================================================
@@ -124,7 +124,7 @@ const PERIODO_MAX_CARACTERES = num(process.env.PERIODO_MAX_CARACTERES, 5000);
 const TOKENS_POR_RESPUESTA = 3800; // lo que pide una respuesta típica, medido en n8n
 const TOKENS_POR_RESUMEN = 5100; // con el período completo en el contexto
 const TOKENS_DESCRIPCION = 550; // la descripción del grupo, cuando hace falta
-const TOKENS_EVENTOS = 1100; // lo publicado para hacer, cuando lo preguntan (ver preguntas.js)
+const TOKENS_EVENTOS = 1300; // lo publicado para hacer y cómo contarlo, cuando lo preguntan (ver preguntas.js)
 // Para probar: si tiene chats, solo ahí se contestan las preguntas sobre eventos con la agenda
 const EVENTOS_SOLO_EN = listaDeJids(process.env.EVENTOS_SOLO_EN);
 // Lo mismo con los resúmenes de resumen.js: en los demás chats siguen como antes
@@ -726,11 +726,11 @@ function leidoHacePoco(clave, leer) {
 const eventosHabilitados = (chat) => !EVENTOS_SOLO_EN.length || EVENTOS_SOLO_EN.includes(chat);
 
 // La nota que se le pasó con cada pregunta, para revisar la respuesta en /send
-const notasDeEventos = new Map(); // "chat|idDelMensaje" -> { nota, hasta }
-function recordarNotaDeEventos(chat, messageId, nota) {
+const notasDeEventos = new Map(); // "chat|idDelMensaje" -> { nota, anotado, hasta }
+function recordarNotaDeEventos(chat, messageId, nota, anotado) {
   const ahora = Date.now();
   for (const [k, v] of notasDeEventos) if (v.hasta < ahora) notasDeEventos.delete(k);
-  notasDeEventos.set(clavePendiente(chat, messageId), { nota, hasta: ahora + 5 * 60000 });
+  notasDeEventos.set(clavePendiente(chat, messageId), { nota, anotado, hasta: ahora + 5 * 60000 });
 }
 
 // "CaDI, qué eventos hay hoy?": lo publicado para esos días, o null si no preguntan eso
@@ -748,7 +748,7 @@ async function eventosSiPreguntan(chat, texto) {
     return notaDeEventos(pedido, datos, { hoyISO, hora: (reloj.ahora - reloj.aSeg(0)) / 3600 });
   } catch (err) {
     logger.warn({ motivo: err.message }, 'No se pudieron leer las agendas para contestar');
-    return '(preguntan qué hay para hacer, pero ahora no se pudieron leer las agendas de Tucumán: decilo y no inventes eventos)';
+    return notaSinAgendas(pedido);
   }
 }
 
@@ -776,11 +776,12 @@ async function armarContexto({ chat, isGroup, excluirWaId, texto = '', citadoWaI
     // Va como una nota más: así la muestra el Armar contexto de n8n sin tocarlo
     if (descripcion) ctx.notas.unshift({ id: 0, texto: `(descripción del grupo, la escriben los admins; alias, direcciones y fechas se copian tal cual) ${descripcion}` });
     const eventos = paraCaDI ? await eventosSiPreguntan(chat, texto) : null;
-    if (eventos) {
-      ctx.notas.unshift({ id: 0, texto: eventos });
-      recordarNotaDeEventos(chat, excluirWaId, eventos);
-    }
     ctx.resumenes = RESUMENES_DIAS > 0 ? memoria.resumenesRecientes(chat, { dias: RESUMENES_DIAS }) : [];
+    if (eventos) {
+      const anotado = [...ctx.notas, ...ctx.resumenes, ...ctx.historial.filter((m) => m.nombre !== BOT_NAME)].map((x) => x.texto);
+      ctx.notas.unshift({ id: 0, texto: eventos });
+      recordarNotaDeEventos(chat, excluirWaId, eventos, anotado);
+    }
     const pedido = isGroup && paraCaDI ? detectarPedidoDeResumen(texto, relojLocal(), { nombre: BOT_NAME }) : null;
     const p = pedido && memoria.periodo(chat, pedido, { excluirWaId, citadoWaId, maxCaracteres: PERIODO_MAX_CARACTERES });
     if (p) {
@@ -1272,7 +1273,7 @@ app.post('/send', async (req, res) => {
 
     const jid = aJid(to);
     const deEventos = quotedId && notasDeEventos.get(clavePendiente(jid, quotedId));
-    if (deEventos && req.body.esRespuesta !== false && req.body.esRespuesta !== 'false') text = revisarRespuesta(text, deEventos.nota);
+    if (deEventos && req.body.esRespuesta !== false && req.body.esRespuesta !== 'false') text = revisarRespuesta(text, deEventos.nota, deEventos.anotado);
     if (jid.endsWith('@g.us')) text = nombresAMenciones(text, jid);
 
     // Cada "@numero" del texto se manda como etiqueta real: WhatsApp muestra el nombre

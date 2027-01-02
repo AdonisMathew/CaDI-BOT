@@ -281,14 +281,20 @@ por renglón: `Ana 12/3`, `12 de marzo - Ana` o agrupados por mes.
 
 ### 5.4 Preguntas sobre qué hay para hacer
 
-"CaDI, qué eventos hay hoy?", "quién toca en tal bar?", "qué hay el sábado?", "qué se
-estrena en el cine?": el bridge reconoce la pregunta (`preguntas.js`), lee en el momento
+"CaDI, qué eventos hay hoy?", "CaDI planes para mañana", "buscá planes para el sábado",
+"quién toca en tal bar?", "qué se estrena en el cine?": el bridge reconoce la pregunta (`preguntas.js`), lee en el momento
 las mismas páginas que la agenda del finde y le pasa a CaDI lo publicado para esos días,
 con el enlace de cada nota. No hay que tocar n8n: viaja como una nota más del contexto.
 
 - Si no dicen el día, mira hoy y los dos días que siguen. "Y el sábado?" también vale si
   venían hablando de eso.
-- Si no hay nada publicado, o no se pudieron leer las páginas, CaDI lo dice.
+- Después de lo publicado, y aparte, cuenta lo que el chat ya tiene anotado de hoy en
+  adelante: sale de las notas, los resúmenes de los últimos días (`RESUMENES_DIAS`) y la
+  charla reciente. Un plan de hace más días solo aparece si alguien le pidió que lo guarde
+  como nota. Si preguntan por un lugar o por el cine, va solo lo publicado.
+- Si no hay nada publicado, o no se pudieron leer las páginas, CaDI lo dice y cuenta igual lo
+  anotado.
+- Una fecha suelta ("planes para el 20/3") no dispara la búsqueda: contesta con lo anotado.
 - Lo leído sirve por media hora, así varias preguntas seguidas no vuelven a bajar todo.
 - No nombra lo de hoy que ya empezó (las ferias quedan hasta 2 horas después).
 - La respuesta no se comprueba entera, como la agenda: el bridge solo saca un "(gratis)" o

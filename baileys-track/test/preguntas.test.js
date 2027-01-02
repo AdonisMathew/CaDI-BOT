@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diaDe, juntarParrafos } from '../agenda.js';
-import { notaDeEventos, pideEventos, revisarRespuesta } from '../preguntas.js';
+import { notaDeEventos, notaSinAgendas, pideEventos, revisarRespuesta } from '../preguntas.js';
 
 const HOY = '2026-12-18'; // viernes
 const dias = (t, antes) => pideEventos(t, HOY, antes)?.dias.map((d) => d.iso.slice(8)).join(',') ?? null;
@@ -26,6 +26,17 @@ test('reconoce los lugares del grupo y el cine', () => {
 
 test('no se activa con pedidos ni charla parecida', () => {
   for (const t of ['creá un evento para el sábado a las 21', 'armame una juntada mañana', 'resumen de hoy', 'qué hora es', 'va a llover el sábado?', 'qué plan de celular me conviene', 'qué banda es esta', 'qué hay de comer hoy', 'qué obra social tenés', 'qué dijo Juan del cine', 'me voy a la feria', 'así que toca estudiar']) assert.equal(pideEventos(t, HOY), null, t);
+});
+
+test('reconoce "planes para mañana" y "buscá planes", sin "qué" ni "hay"', () => {
+  for (const t of ['CaDI planes para mañana', 'CaDI planes para mañana sábado 1/1', 'Planes para mañana, CaDI', 'CaDI, buscá planes para el sábado', 'CaDI buscame eventos para mañana porfa', 'CaDI podés buscar planes para mañana?', 'CaDI fijate en internet si hay recitales el sábado', 'CaDI buscá en internet planes para mañana en los lugares que solemos ir', 'CaDI buscá algo para hacer el sábado', 'CaDI buscá qué hacer mañana']) assert.equal(dias(t), '19', t);
+  assert.equal(dias('CaDI planes para el finde'), '18,19,20');
+  assert.equal(dias('CaDI buscá planes'), '18,19,20');
+  assert.equal(dias('CaDI y el domingo?', ['CaDI planes para mañana']), '20');
+});
+
+test('un comentario o un pedido que nombra planes no dispara la búsqueda', () => {
+  for (const t of ['CaDI planes para mañana no tengo', 'mis planes para mañana son dormir', 'cancelé los planes de mañana', 'CaDI mañana tenemos plan', 'Juan busca planes para el sábado', 'CaDI fiesta el sábado', 'CaDI armá un plan para mañana', 'CaDI buscá un plan de celular', 'CaDI buscá planes para bajar de peso', 'CaDI buscá un plan de entrenamiento para el lunes', 'CaDI buscá el evento que armó Juan el sábado', 'CaDI buscá el clima para mañana', 'CaDI necesito un plan', 'CaDI buscá algo', 'CaDI planes para el 20/3', 'CaDI buscá planes para el 20 de marzo']) assert.equal(pideEventos(t, HOY), null, t);
 });
 
 test('"y el sábado?" vale solo si venían preguntando por eso', () => {
@@ -69,6 +80,34 @@ test('antes de mandarla, saca lo que la nota no dice y agrega el enlace olvidado
   assert.equal(revisarRespuesta('En José Cuervo toca Izquierda Cero después de la medianoche.', una), 'En José Cuervo toca Izquierda Cero después de la medianoche.\nhttps://diario.example/3');
   assert.equal(revisarRespuesta('De nada. Esto va a mi currículum.', una), 'De nada. Esto va a mi currículum.');
   assert.equal(revisarRespuesta('No hay nada publicado (por ahora)', '(preguntan qué hay: no hay nada publicado)'), 'No hay nada publicado (por ahora)');
+});
+
+test('además de lo publicado, pide contar lo que el grupo tiene anotado', () => {
+  const parrafos = [{ dias: ['2026-12-19'], texto: 'Feria en la plaza desde las 18.', url: 'https://diario.example/2' }];
+  const planes = pideEventos('CaDI planes para mañana', HOY);
+  const casos = [notaDeEventos(planes, { parrafos }), notaDeEventos(planes, { parrafos: [] }), notaSinAgendas(planes)];
+  for (const nota of casos) {
+    assert.match(nota, /ya tiene anotado.*Notas guardadas.*Resúmenes/);
+    assert.doesNotMatch(nota, /contestá solo con esto/);
+  }
+  assert.match(casos[1], /no hay nada publicado/);
+  assert.match(casos[2], /no se pudieron leer las agendas/);
+  // por un lugar o por el cine, solo lo publicado
+  for (const t of ['qué hay en boris el sábado?', 'qué se estrena en el cine?']) {
+    const p = pideEventos(t, HOY);
+    for (const nota of [notaDeEventos(p, { parrafos: [] }), notaSinAgendas(p)]) assert.doesNotMatch(nota, /anotado/, t);
+  }
+});
+
+test('la revisión no toca lo anotado del grupo, y el enlace olvidado va antes', () => {
+  const nota = '(aclaración)\nPublicado:\n- (Sábado 19) Feria de emprendedores en la plaza desde las 20. https://diario.example/1';
+  const delGrupo = 'Ya anotado acá:\n• Asado en lo de Ana, sábado 19 a las 21 (hasta las 3)\n• Fiesta de Beto, 20 de marzo (entrada libre)';
+  const publicado = '• Feria de emprendedores, 20 h, plaza';
+  assert.equal(revisarRespuesta(`${publicado} (sin costo)\nhttps://diario.example/1\n\n${delGrupo}`, nota), `${publicado}\nhttps://diario.example/1\n\n${delGrupo}`);
+  assert.equal(revisarRespuesta(`${publicado}\n\n${delGrupo}`, nota), `${publicado}\nhttps://diario.example/1\n\n${delGrupo}`);
+  // sin el título, lo reconoce por lo que vio el modelo
+  const suelto = 'También tienen el asado en lo de Ana el sábado (hasta las 3)';
+  assert.equal(revisarRespuesta(`${publicado} (sin costo)\nhttps://diario.example/1\n${suelto}`, nota, ['El asado en lo de Ana es el sábado, hasta las 3']), `${publicado}\nhttps://diario.example/1\n${suelto}`);
 });
 
 test('no toma notas del finde anterior y dice de qué ciudad es cada cosa', () => {
